@@ -76,6 +76,7 @@ class TestScriptParser : public QObject {
     void testCallUndefinedFunction();
     void testCallWrongArgCount();
     void testDuplicateFunction();
+    void testDuplicateFunctionParameter();
     void testFunctionExtractedFromRoot();
     void testFunctionWithLoginScript();
     void testBareCallSyntax();
@@ -742,6 +743,19 @@ void TestScriptParser::testDuplicateFunction() {
         if (e.message.contains("Duplicate function")) found = true;
     }
     QVERIFY(found);
+}
+
+void TestScriptParser::testDuplicateFunctionParameter() {
+    auto result = m_parser->parse(
+        "DEF demo($VALUE, $VALUE)\n"
+        "    LOG \"$VALUE\"\n"
+        "ENDDEF\n"
+        "CALL demo(\"first\", \"second\")\n"
+    );
+
+    QCOMPARE(result.errors.size(), 1);
+    QCOMPARE(result.errors.first().line, 1);
+    QCOMPARE(result.errors.first().message, QString("Duplicate parameter '$VALUE'"));
 }
 
 void TestScriptParser::testFunctionExtractedFromRoot() {

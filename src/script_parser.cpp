@@ -922,7 +922,10 @@ std::shared_ptr<ASTNode> ScriptParser::parseDef(const TokenLine &tokens) {
         idx++; // skip (
         while (idx < tokens.size() && tokens[idx].type != TokenType::RPAREN) {
             if (tokens[idx].type == TokenType::VARIABLE) {
-                node->paramNames.append(tokens[idx].value);
+                const QString &name = tokens[idx].value;
+                if (node->paramNames.contains(name))
+                    error(node->line, QString("Duplicate parameter '%1'").arg(name));
+                node->paramNames.append(name);
             } else if (tokens[idx].type == TokenType::COMMA) {
                 // skip comma
             } else {
