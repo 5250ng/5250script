@@ -142,8 +142,9 @@ class ScriptExecutor : public QObject {
     void executeNode(const std::shared_ptr<ASTNode> &node);
     void scheduleNextStep(int delayMs = 0);
     bool keyboardLocked() const;
-    bool keyboardLockedByInput(bool lockedBefore);
-    void injectText(const QString &text);
+    bool keyboardLockedByInput(bool lockedBefore, int line);
+    void injectText(const QString &text, int line);
+    void waitForKeyboardUnlock(int line);
 
     // EXPECT implementation
     void startExpect(const std::shared_ptr<ASTNode> &node);
@@ -170,8 +171,10 @@ class ScriptExecutor : public QObject {
     QString m_onTimeoutLabel;
     QString m_onErrorLabel;
 
-    // AID key unlock waiting
+    // Explicit AID keys and auto-enter both wait for the host to unlock.
     bool m_waitingForUnlock = false;
+    int m_keyboardWaitLine = 0;
+    QTimer m_keyboardUnlockTimer;
     // Rest of a TYPE statement held back while an auto-enter it triggered
     // waits for the host
     QString m_pendingText;
