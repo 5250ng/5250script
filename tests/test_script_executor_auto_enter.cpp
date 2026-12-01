@@ -112,6 +112,8 @@ class TestScriptExecutorAutoEnter : public QObject {
     void testAlreadyLockedKeyboardDoesNotBlock();
     void testErrorAfterAutoEnterDropsRestOfType();
     void testStopWhileWaitingTypesNothingMore();
+    void testNoHostAnswerTimesOut_data();
+    void testNoHostAnswerTimesOut();
 };
 
 void TestScriptExecutorAutoEnter::testTypeWaitsForUnlockInsideStatement() {
@@ -180,6 +182,42 @@ void TestScriptExecutorAutoEnter::testStopWhileWaitingTypesNothingMore() {
     host.run("TYPE \"abcdef\"\nTYPE \"gh\"\n", 3);
     QCOMPARE(host.dropped, QString());
     QCOMPARE(host.accepted, QStringLiteral("abc|"));
+}
+
+void TestScriptExecutorAutoEnter::testNoHostAnswerTimesOut_data() {
+    QTest::addColumn<QString>("action");
+    QTest::newRow("AID") << QString("PRESS ENTER");
+    QTest::newRow("auto enter") << QString("TYPE \"abc\"");
+}
+
+void TestScriptExecutorAutoEnter::testNoHostAnswerTimesOut() {
+    QFETCH(QString, action);
+    ScriptParser parser;
+    ParseResult parsed = parser.parse("GLOBAL EXPECT_TIMEOUT 40\n" + action + "\nLOG \"unexpected\"\n");
+    QVERIFY(!parsed.hasErrors());
+    FakeScreen screen;
+    ScriptExecutor executor;
+    executor.setScreen(&screen);
+    connect(&executor, &ScriptExecutor::injectAIDKey, &executor,
+            [&screen] { screen.state = ScreenInterface::KeyboardState::Locked; });
+    connect(&executor, &ScriptExecutor::injectKeyPress, &executor,
+            [&screen] { screen.state = ScreenInterface::KeyboardState::Locked; });
+    QSignalSpy errors(&executor, &ScriptExecutor::executionError);
+    QSignalSpy logs(&executor, &ScriptExecutor::logMessage);
+    connect(&executor, &ScriptExecutor::executionError, &executor, [&] {
+        screen.state = ScreenInterface::KeyboardState::Unlocked;
+        executor.notifyTerminalStateChanged();
+        QTest::qWait(80);
+    });
+
+    executor.execute(parsed);
+    QTRY_COMPARE(errors.count(), 1);
+    QCOMPARE(errors.first().at(0).toInt(), 2);
+    QVERIFY(errors.first().at(1).toString().contains("keyboard to unlock"));
+    QVERIFY(!executor.isRunning());
+    screen.state = ScreenInterface::KeyboardState::Unlocked;
+    executor.notifyTerminalStateChanged();
+    QCOMPARE(logs.count(), 0);
 }
 
 QTEST_MAIN(TestScriptExecutorAutoEnter)

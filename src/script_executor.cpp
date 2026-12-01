@@ -27,6 +27,17 @@ ScriptExecutor::ScriptExecutor(QObject *parent)
     connect(&m_expectTimer, &QTimer::timeout, this, [this]() {
         endExpect(false);
     });
+    m_keyboardUnlockTimer.setSingleShot(true);
+    connect(&m_keyboardUnlockTimer, &QTimer::timeout, this, [this]() {
+        if (!m_running || !m_waitingForUnlock)
+            return;
+        // An error receiver can run a modal event loop. Retire this wait
+        // before reporting the error so a late host response cannot resume it.
+        m_waitingForUnlock = false;
+        m_pendingText.clear();
+        emit executionError(m_keyboardWaitLine, "Timed out waiting for the terminal keyboard to unlock.");
+        stop();
+    });
 }
 
 void ScriptExecutor::setScreen(ScreenInterface *screen) {
@@ -85,6 +96,7 @@ void ScriptExecutor::execute(const ParseResult &parseResult) {
 void ScriptExecutor::stop() {
     m_running = false;
     m_expectTimer.stop();
+    m_keyboardUnlockTimer.stop();
     m_expectActive = false;
     m_waitingForUnlock = false;
     m_pendingText.clear();
@@ -126,10 +138,12 @@ void ScriptExecutor::notifyTerminalStateChanged() {
     if (m_waitingForUnlock && m_screen) {
         auto ks = m_screen->keyboardState();
         if (ks == ScreenInterface::KeyboardState::Unlocked) {
+            m_keyboardUnlockTimer.stop();
             m_waitingForUnlock = false;
             scheduleNextStep(50); // Small delay after unlock
         } else if (ks == ScreenInterface::KeyboardState::ErrorLocked) {
             // Terminal entered error-locked state — trigger ON ERROR handler if set
+            m_keyboardUnlockTimer.stop();
             m_waitingForUnlock = false;
             // The rest of an interrupted TYPE belongs to the screen that failed
             m_pendingText.clear();
@@ -183,22 +197,28 @@ bool ScriptExecutor::keyboardLocked() const {
 // host and locks the keyboard, like an AID key. Returns true, and waits for
 // notifyTerminalStateChanged() to resume, when the key just injected locked
 // a keyboard that was unlocked before it (`lockedBefore` false).
-bool ScriptExecutor::keyboardLockedByInput(bool lockedBefore) {
-    if (lockedBefore || !keyboardLocked())
+bool ScriptExecutor::keyboardLockedByInput(bool lockedBefore, int line) {
+    if (!m_running || lockedBefore || !keyboardLocked())
         return false;
-    m_waitingForUnlock = true;
+    waitForKeyboardUnlock(line);
     return true;
+}
+
+void ScriptExecutor::waitForKeyboardUnlock(int line) {
+    m_waitingForUnlock = true;
+    m_keyboardWaitLine = line;
+    m_keyboardUnlockTimer.start(m_timeout);
 }
 
 // Types `text` one key at a time, holding the rest back in m_pendingText
 // when a key locks the keyboard.
-void ScriptExecutor::injectText(const QString &text) {
+void ScriptExecutor::injectText(const QString &text, int line) {
     for (qsizetype i = 0; i < text.size(); ++i) {
         const bool lockedBefore = keyboardLocked();
         emit injectKeyPress(0, Qt::NoModifier, QString(text.at(i)));
         if (!m_running)
             return;
-        if (keyboardLockedByInput(lockedBefore)) {
+        if (keyboardLockedByInput(lockedBefore, line)) {
             m_pendingText = text.mid(i + 1);
             return;
         }
@@ -212,7 +232,7 @@ void ScriptExecutor::executeStep() {
 
     // Finish a TYPE statement interrupted by an auto-enter
     if (!m_pendingText.isEmpty()) {
-        injectText(std::exchange(m_pendingText, QString()));
+        injectText(std::exchange(m_pendingText, QString()), m_keyboardWaitLine);
         return;
     }
 
@@ -263,7 +283,7 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         break;
 
     case NodeType::TypeInput:
-        injectText(interpolateVariables(node->stringValue));
+        injectText(interpolateVariables(node->stringValue), node->line);
         break;
 
     case NodeType::CharInput: {
@@ -271,16 +291,16 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         const bool lockedBefore = keyboardLocked();
         if (!text.isEmpty())
             emit injectKeyPress(0, Qt::NoModifier, text.left(1));
-        if (!keyboardLockedByInput(lockedBefore))
+        if (!keyboardLockedByInput(lockedBefore, node->line))
             scheduleNextStep(10);
         break;
     }
 
     case NodeType::AIDKey: {
+        // Observe an unlock even if a host adapter reports it from the signal handler.
+        waitForKeyboardUnlock(node->line);
         emit injectAIDKey(node->aidByte);
-        // After AID key, wait for keyboard unlock
-        m_waitingForUnlock = true;
-        // Don't schedule next step — notifyTerminalStateChanged will resume
+        // notifyTerminalStateChanged or the timeout owns the next step
         break;
     }
 
@@ -312,7 +332,7 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         const bool lockedBefore = keyboardLocked();
         if (qtKey != 0)
             emit injectKeyPress(qtKey, mods, QString());
-        if (!keyboardLockedByInput(lockedBefore))
+        if (!keyboardLockedByInput(lockedBefore, node->line))
             scheduleNextStep(10);
         break;
     }
