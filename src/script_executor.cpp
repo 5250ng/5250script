@@ -71,6 +71,7 @@ void ScriptExecutor::execute(const ParseResult &parseResult) {
     m_jitterMin = m_defaults.jitterMinMs;
     m_jitterMax = m_defaults.jitterMaxMs;
     m_waitingForUnlock = false;
+    m_keyboardErrorHandled = false;
     m_pendingText.clear();
     m_expectActive = false;
     m_functions = parseResult.functions;
@@ -134,6 +135,9 @@ void ScriptExecutor::notifyTerminalStateChanged() {
     if (!m_running) return;
     updateBuiltinVariables();
 
+    if (m_screen && m_screen->keyboardState() != ScreenInterface::KeyboardState::ErrorLocked)
+        m_keyboardErrorHandled = false;
+
     // Check if we're waiting for keyboard unlock after an AID key
     if (m_waitingForUnlock && m_screen) {
         auto ks = m_screen->keyboardState();
@@ -142,21 +146,7 @@ void ScriptExecutor::notifyTerminalStateChanged() {
             m_waitingForUnlock = false;
             scheduleNextStep(50); // Small delay after unlock
         } else if (ks == ScreenInterface::KeyboardState::ErrorLocked) {
-            // Terminal entered error-locked state — trigger ON ERROR handler if set
-            m_keyboardUnlockTimer.stop();
-            m_waitingForUnlock = false;
-            // The rest of an interrupted TYPE belongs to the screen that failed
-            m_pendingText.clear();
-            if (!m_onErrorLabel.isEmpty()) {
-                // If the error happened inside a function, exit the function first
-                // so that gotoLabel (which only accepts top-level labels) can dispatch.
-                unwindToTopLevel();
-                gotoLabel(m_onErrorLabel);
-                scheduleNextStep();
-            } else {
-                emit executionError(0, "Terminal entered error-locked state");
-                stop();
-            }
+            handleKeyboardError(m_keyboardWaitLine);
             return;
         }
     }
@@ -210,13 +200,40 @@ void ScriptExecutor::waitForKeyboardUnlock(int line) {
     m_keyboardUnlockTimer.start(m_timeout);
 }
 
+void ScriptExecutor::handleKeyboardError(int line) {
+    m_keyboardUnlockTimer.stop();
+    m_waitingForUnlock = false;
+    m_pendingText.clear();
+    if (!m_onErrorLabel.isEmpty() && !m_keyboardErrorHandled) {
+        m_keyboardErrorHandled = true;
+        // The script's error handler lives at top level.
+        unwindToTopLevel();
+        gotoLabel(m_onErrorLabel);
+        scheduleNextStep();
+    } else {
+        emit executionError(line, "The terminal keyboard is in an error state. Reset it and try again.");
+        stop();
+    }
+}
+
+bool ScriptExecutor::rejectInputIfErrorLocked(int line) {
+    if (!m_screen || m_screen->keyboardState() != ScreenInterface::KeyboardState::ErrorLocked) {
+        m_keyboardErrorHandled = false;
+        return false;
+    }
+    handleKeyboardError(line);
+    return true;
+}
+
 // Types `text` one key at a time, holding the rest back in m_pendingText
 // when a key locks the keyboard.
 void ScriptExecutor::injectText(const QString &text, int line) {
+    if (rejectInputIfErrorLocked(line))
+        return;
     for (qsizetype i = 0; i < text.size(); ++i) {
         const bool lockedBefore = keyboardLocked();
         emit injectKeyPress(0, Qt::NoModifier, QString(text.at(i)));
-        if (!m_running)
+        if (!m_running || rejectInputIfErrorLocked(line))
             return;
         if (keyboardLockedByInput(lockedBefore, line)) {
             m_pendingText = text.mid(i + 1);
@@ -287,16 +304,26 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         break;
 
     case NodeType::CharInput: {
+        if (rejectInputIfErrorLocked(node->line))
+            break;
         QString text = interpolateVariables(node->stringValue);
         const bool lockedBefore = keyboardLocked();
         if (!text.isEmpty())
             emit injectKeyPress(0, Qt::NoModifier, text.left(1));
+        if (!m_running || rejectInputIfErrorLocked(node->line))
+            break;
         if (!keyboardLockedByInput(lockedBefore, node->line))
             scheduleNextStep(10);
         break;
     }
 
     case NodeType::AIDKey: {
+        // Attention and Help are also accepted in the terminal error state.
+        constexpr uint8_t attention = 0x70;
+        constexpr uint8_t help = 0xf3;
+        if (node->aidByte != attention && node->aidByte != help &&
+            rejectInputIfErrorLocked(node->line))
+            break;
         // Observe an unlock even if a host adapter reports it from the signal handler.
         waitForKeyboardUnlock(node->line);
         emit injectAIDKey(node->aidByte);
@@ -329,9 +356,14 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         else if (name == "ERASEFIELD"){ qtKey = Qt::Key_Backspace; mods = Qt::ControlModifier; }
         else if (name == "ERASEEOF")  { qtKey = Qt::Key_Delete; mods = Qt::ControlModifier; }
 
+        // Escape is the explicit keyboard reset and must remain usable.
+        if (qtKey != Qt::Key_Escape && rejectInputIfErrorLocked(node->line))
+            break;
         const bool lockedBefore = keyboardLocked();
         if (qtKey != 0)
             emit injectKeyPress(qtKey, mods, QString());
+        if (!m_running || rejectInputIfErrorLocked(node->line))
+            break;
         if (!keyboardLockedByInput(lockedBefore, node->line))
             scheduleNextStep(10);
         break;
