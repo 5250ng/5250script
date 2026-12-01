@@ -145,6 +145,8 @@ class ScriptExecutor : public QObject {
     bool keyboardLockedByInput(bool lockedBefore, int line);
     void injectText(const QString &text, int line);
     void waitForKeyboardUnlock(int line);
+    bool rejectInputIfErrorLocked(int line);
+    void handleKeyboardError(int line);
 
     // EXPECT implementation
     void startExpect(const std::shared_ptr<ASTNode> &node);
@@ -174,6 +176,7 @@ class ScriptExecutor : public QObject {
     // Explicit AID keys and auto-enter both wait for the host to unlock.
     bool m_waitingForUnlock = false;
     int m_keyboardWaitLine = 0;
+    bool m_keyboardErrorHandled = false;
     QTimer m_keyboardUnlockTimer;
     // Rest of a TYPE statement held back while an auto-enter it triggered
     // waits for the host
