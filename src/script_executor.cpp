@@ -324,6 +324,18 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         if (node->aidByte != attention && node->aidByte != help &&
             rejectInputIfErrorLocked(node->line))
             break;
+        if (node->aidByte == help && m_screen &&
+            m_screen->keyboardState() == ScreenInterface::KeyboardState::ErrorLocked) {
+            // Operator Help can request an explanation while the error lock remains.
+            emit injectAIDKey(node->aidByte);
+            if (m_running) {
+                if (keyboardLocked())
+                    waitForKeyboardUnlock(node->line);
+                else
+                    scheduleNextStep();
+            }
+            break;
+        }
         // Observe an unlock even if a host adapter reports it from the signal handler.
         waitForKeyboardUnlock(node->line);
         emit injectAIDKey(node->aidByte);
@@ -370,6 +382,8 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
     }
 
     case NodeType::MoveCursorAt:
+        if (rejectInputIfErrorLocked(node->line))
+            break;
         switch (node->moveCursorMode) {
         case MoveCursorMode::Position:
             // Convert 1-based (script) to 0-based (internal)
