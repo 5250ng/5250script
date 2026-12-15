@@ -116,6 +116,7 @@ class TestScriptExecutorAutoEnter : public QObject {
     void testNoHostAnswerTimesOut();
     void testErrorLockedInputIsRejected_data();
     void testErrorLockedInputIsRejected();
+    void testHelpCanBeFollowedByResetWhileErrorLocked();
     void testErrorHandlerMustResetBeforeSendingInput_data();
     void testErrorHandlerMustResetBeforeSendingInput();
 };
@@ -230,6 +231,9 @@ void TestScriptExecutorAutoEnter::testErrorLockedInputIsRejected_data() {
     QTest::newRow("character key") << QString("PRESS KEY_A");
     QTest::newRow("local key") << QString("PRESS TAB");
     QTest::newRow("AID key") << QString("PRESS ENTER");
+    QTest::newRow("absolute cursor move") << QString("MOVE CURSOR AT (5,8)");
+    QTest::newRow("field cursor move") << QString("MOVE CURSOR AT NEXT INPUTFIELD");
+    QTest::newRow("relative cursor move") << QString("MOVE CURSOR LEFT 2");
 }
 
 void TestScriptExecutorAutoEnter::testErrorLockedInputIsRejected() {
@@ -243,6 +247,9 @@ void TestScriptExecutorAutoEnter::testErrorLockedInputIsRejected() {
     executor.setScreen(&screen);
     QSignalSpy keys(&executor, &ScriptExecutor::injectKeyPress);
     QSignalSpy aids(&executor, &ScriptExecutor::injectAIDKey);
+    QSignalSpy moves(&executor, &ScriptExecutor::moveCursor);
+    QSignalSpy steps(&executor, &ScriptExecutor::moveCursorStep);
+    QSignalSpy fields(&executor, &ScriptExecutor::gotoInputField);
     QSignalSpy errors(&executor, &ScriptExecutor::executionError);
     QSignalSpy logs(&executor, &ScriptExecutor::logMessage);
 
@@ -253,7 +260,36 @@ void TestScriptExecutorAutoEnter::testErrorLockedInputIsRejected() {
     QCOMPARE(keys.count(), 0);
     QCOMPARE(aids.count(), 0);
     QCOMPARE(logs.count(), 0);
+    QCOMPARE(moves.count(), 0);
+    QCOMPARE(steps.count(), 0);
+    QCOMPARE(fields.count(), 0);
     QVERIFY(!executor.isRunning());
+}
+
+void TestScriptExecutorAutoEnter::testHelpCanBeFollowedByResetWhileErrorLocked() {
+    ScriptParser parser;
+    ParseResult parsed = parser.parse("PRESS HELP\nPRESS ESC\nLOG \"recovered\"\n");
+    QVERIFY(!parsed.hasErrors());
+    FakeScreen screen;
+    screen.state = ScreenInterface::KeyboardState::ErrorLocked;
+    ScriptExecutor executor;
+    executor.setScreen(&screen);
+    QObject::connect(&executor, &ScriptExecutor::injectKeyPress, &executor,
+                     [&](int key, Qt::KeyboardModifiers, const QString &) {
+        if (key == Qt::Key_Escape) {
+            screen.state = ScreenInterface::KeyboardState::Unlocked;
+            executor.notifyTerminalStateChanged();
+        }
+    });
+    QSignalSpy aids(&executor, &ScriptExecutor::injectAIDKey);
+    QSignalSpy errors(&executor, &ScriptExecutor::executionError);
+    QSignalSpy logs(&executor, &ScriptExecutor::logMessage);
+
+    executor.execute(parsed);
+    QTRY_COMPARE_WITH_TIMEOUT(logs.count(), 1, 1500);
+    QCOMPARE(aids.count(), 1);
+    QCOMPARE(logs.first().first().toString(), QString("recovered"));
+    QVERIFY(errors.isEmpty());
 }
 
 void TestScriptExecutorAutoEnter::testErrorHandlerMustResetBeforeSendingInput_data() {
