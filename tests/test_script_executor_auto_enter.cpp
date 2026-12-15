@@ -256,7 +256,7 @@ void TestScriptExecutorAutoEnter::testErrorLockedInputIsRejected() {
     executor.execute(parsed);
     QTRY_COMPARE(errors.count(), 1);
     QCOMPARE(errors.first().at(0).toInt(), 1);
-    QVERIFY(errors.first().at(1).toString().contains("Reset"));
+    QVERIFY(errors.first().at(1).toString().contains("Press ESC (Error Reset)"));
     QCOMPARE(keys.count(), 0);
     QCOMPARE(aids.count(), 0);
     QCOMPARE(logs.count(), 0);
