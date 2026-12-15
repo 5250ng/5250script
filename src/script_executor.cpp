@@ -211,7 +211,7 @@ void ScriptExecutor::handleKeyboardError(int line) {
         gotoLabel(m_onErrorLabel);
         scheduleNextStep();
     } else {
-        emit executionError(line, "The terminal keyboard is in an error state. Reset it and try again.");
+        emit executionError(line, "The terminal keyboard is in an error state. Press ESC (Error Reset) and try again.");
         stop();
     }
 }
