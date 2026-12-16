@@ -173,10 +173,9 @@ void ScriptExecutor::scheduleNextStep(int delayMs) {
         const int jitter = randomJitterMs(m_jitterMin, m_jitterMax, QRandomGenerator::global());
         effectiveDelay = std::max(effectiveDelay, jitter);
     }
-    if (effectiveDelay > 0)
-        QTimer::singleShot(effectiveDelay, this, &ScriptExecutor::executeStep);
-    else
-        QTimer::singleShot(0, this, &ScriptExecutor::executeStep);
+    effectiveDelay = std::max(effectiveDelay, 0);
+    QTimer::singleShot(effectiveDelay, this, &ScriptExecutor::executeStep);
+    emit delayScheduled(effectiveDelay);
 }
 
 bool ScriptExecutor::keyboardLocked() const {
@@ -198,6 +197,7 @@ void ScriptExecutor::waitForKeyboardUnlock(int line) {
     m_waitingForUnlock = true;
     m_keyboardWaitLine = line;
     m_keyboardUnlockTimer.start(m_timeout);
+    emit delayScheduled(m_timeout);
 }
 
 void ScriptExecutor::handleKeyboardError(int line) {
@@ -338,7 +338,8 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         }
         // Observe an unlock even if a host adapter reports it from the signal handler.
         waitForKeyboardUnlock(node->line);
-        emit injectAIDKey(node->aidByte);
+        if (m_running)
+            emit injectAIDKey(node->aidByte);
         // notifyTerminalStateChanged or the timeout owns the next step
         break;
     }
@@ -698,6 +699,7 @@ void ScriptExecutor::startExpect(const std::shared_ptr<ASTNode> &node) {
     m_expectActive = true;
     m_expectNode = node;
     m_expectTimer.start(m_timeout);
+    emit delayScheduled(m_timeout);
 }
 
 bool ScriptExecutor::checkExpectCondition(const std::shared_ptr<ASTNode> &node) const {

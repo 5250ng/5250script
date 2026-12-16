@@ -75,6 +75,8 @@ class ScriptExecutor : public QObject {
 
     // Status
     void executionStarted();
+    // The timer delay before the next runnable step or terminal timeout.
+    void delayScheduled(int milliseconds);
     void executionFinished();
     void executionError(int line, const QString &message);
     void logMessage(const QString &message);

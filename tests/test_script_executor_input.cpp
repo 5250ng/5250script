@@ -90,6 +90,26 @@ class TestScriptExecutorInput : public QObject {
     Q_OBJECT
 
   private slots:
+    void testDelaysAreReportedForEachIteration() {
+        ScriptParser parser;
+        const auto script = parser.parse(QStringLiteral(
+            "DEF pause_briefly()\nWAIT 2\nENDDEF\nREPEAT 3\npause_briefly()\nENDREPEAT"));
+        QVERIFY(!script.hasErrors());
+        FakeScreen screen;
+        ScriptExecutor executor;
+        executor.setScreen(&screen);
+        QSignalSpy delayed(&executor, &ScriptExecutor::delayScheduled);
+        QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+        executor.execute(script);
+        QTRY_COMPARE(finished.size(), 1);
+        int scheduledWaits = 0;
+        for (const auto &signal : delayed) {
+            if (signal.first().toInt() == 2)
+                ++scheduledWaits;
+        }
+        QCOMPARE(scheduledWaits, 3);
+    }
+
     void testMaskedFlagsAreBatched();
     void testPasswordIsTypedButMaskedInLog();
     void testPasswordMaskedInAbortMessage();
