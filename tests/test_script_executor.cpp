@@ -47,6 +47,7 @@ class TestScriptExecutor : public QObject {
 
   private slots:
     void onTimeoutFromInsideFunction();
+    void stoppingCancelsPendingStep();
 };
 
 // Regression test for #3: ON TIMEOUT must fire even when the EXPECT that
@@ -100,6 +101,27 @@ void TestScriptExecutor::onTimeoutFromInsideFunction() {
         QVERIFY2(!msg.contains("GOTO is not allowed inside functions"),
                  qPrintable(QString("unexpected error: %1").arg(msg)));
     }
+}
+
+void TestScriptExecutor::stoppingCancelsPendingStep() {
+    ScriptExecutor executor;
+    ScriptParser parser;
+    QSignalSpy delayed(&executor, &ScriptExecutor::delayScheduled);
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+
+    connect(&executor, &ScriptExecutor::delayScheduled, &executor, [&](int ms) {
+        if (ms == 100)
+            executor.stop();
+    });
+    executor.execute(parser.parse("WAIT 100"));
+    QTRY_VERIFY(!executor.isRunning());
+
+    executor.execute(parser.parse("WAIT 60000\nLOG \"too early\""));
+    QTRY_COMPARE(delayed.last().first().toInt(), 60000);
+    QTest::qWait(250);
+    QVERIFY(logged.isEmpty());
+    QVERIFY(executor.isRunning());
+    executor.stop();
 }
 
 QTEST_MAIN(TestScriptExecutor)

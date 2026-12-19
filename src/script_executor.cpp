@@ -22,7 +22,9 @@
 namespace core::scripting {
 
 ScriptExecutor::ScriptExecutor(QObject *parent)
-    : QObject(parent) {
+    : QObject(parent), m_stepTimer(this) {
+    m_stepTimer.setSingleShot(true);
+    connect(&m_stepTimer, &QTimer::timeout, this, &ScriptExecutor::executeStep);
     m_expectTimer.setSingleShot(true);
     connect(&m_expectTimer, &QTimer::timeout, this, [this]() {
         endExpect(false);
@@ -96,6 +98,7 @@ void ScriptExecutor::execute(const ParseResult &parseResult) {
 
 void ScriptExecutor::stop() {
     m_running = false;
+    m_stepTimer.stop();
     m_expectTimer.stop();
     m_keyboardUnlockTimer.stop();
     m_expectActive = false;
@@ -174,7 +177,7 @@ void ScriptExecutor::scheduleNextStep(int delayMs) {
         effectiveDelay = std::max(effectiveDelay, jitter);
     }
     effectiveDelay = std::max(effectiveDelay, 0);
-    QTimer::singleShot(effectiveDelay, this, &ScriptExecutor::executeStep);
+    m_stepTimer.start(effectiveDelay);
     emit delayScheduled(effectiveDelay);
 }
 

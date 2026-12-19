@@ -141,6 +141,7 @@ class ScriptExecutor : public QObject {
     QSet<QString> m_pendingSecretInputs;  // masked INPUT targets awaiting resume
 
     // Current node execution
+    QTimer m_stepTimer;
     void executeNode(const std::shared_ptr<ASTNode> &node);
     void scheduleNextStep(int delayMs = 0);
     bool keyboardLocked() const;
