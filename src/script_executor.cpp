@@ -488,15 +488,11 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
     case NodeType::While: {
         bool condResult = node->condition ? evaluateConditionNode(*node->condition) : false;
         if (condResult) {
-            if (!node->children.isEmpty()) {
-                // Decrement parent frame index so WHILE is re-executed after body completes
-                if (!m_execStack.isEmpty() && m_execStack.last().index > 0) {
-                    m_execStack.last().index--;
-                }
+            // Re-evaluate the condition even when the body has no statements.
+            --m_execStack.last().index;
+            if (!node->children.isEmpty())
                 m_execStack.append({&node->children, 0, 0, 0});
-            }
         }
-        // If condition is false, just continue (WHILE node consumed)
         scheduleNextStep();
         break;
     }
