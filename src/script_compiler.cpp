@@ -45,8 +45,8 @@ QString ScriptCompiler::aidByteToKeyword(uint8_t aidByte) {
     case 0xBA: return "F22";
     case 0xBB: return "F23";
     case 0xBC: return "F24";
-    case 0xF5: return "PAGEUP";
-    case 0xF4: return "PAGEDOWN";
+    case 0xF4: return "PAGEUP";
+    case 0xF5: return "PAGEDOWN";
     case 0x70: return "ATTN";
     case 0x71: return "SYSREQ";
     case 0xF3: return "HELP";

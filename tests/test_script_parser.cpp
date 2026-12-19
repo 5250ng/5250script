@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include <5250script/script_compiler.h>
 #include <5250script/script_parser.h>
 #include <QtTest/QtTest>
 
@@ -31,6 +32,7 @@ class TestScriptParser : public QObject {
     void testTypeInput();
     void testPressKey();
     void testAIDKeys();
+    void testRecordedPageKeysRoundTrip();
     void testLocalKeys();
     void testMoveCursorAtPosition();
     void testMoveCursorDirection();
@@ -199,6 +201,15 @@ void TestScriptParser::testAIDKeys() {
     // PAGEUP = Roll Down (0xF4, previous page), PAGEDOWN = Roll Up (0xF5)
     QCOMPARE(result.root->children[3]->aidByte, static_cast<uint8_t>(0xF4));
     QCOMPARE(result.root->children[4]->aidByte, static_cast<uint8_t>(0xF5));
+}
+
+void TestScriptParser::testRecordedPageKeysRoundTrip() {
+    for (uint8_t aid : {0xF4, 0xF5}) {
+        auto result = m_parser->parse("PRESS " + ScriptCompiler::aidByteToKeyword(aid));
+        QVERIFY(!result.hasErrors());
+        QCOMPARE(result.root->children.size(), 1);
+        QCOMPARE(result.root->children.first()->aidByte, aid);
+    }
 }
 
 void TestScriptParser::testLocalKeys() {
