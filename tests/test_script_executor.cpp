@@ -46,6 +46,8 @@ class TestScriptExecutor : public QObject {
     Q_OBJECT
 
   private slots:
+    void comparesDecimalsAndAccumulatesWideIntegers();
+    void rejectsIntegerOverflow();
     void onTimeoutFromInsideFunction();
     void quotedNumericTextComparesLexicographically();
     void aidTimeoutJumpsToHandler();
@@ -320,6 +322,39 @@ void TestScriptExecutor::quotedNumericTextComparesLexicographically() {
     QVERIFY(finished.wait(1000));
     QCOMPARE(logged.size(), 1);
     QCOMPARE(logged.first().first().toString(), "passed");
+}
+
+void TestScriptExecutor::comparesDecimalsAndAccumulatesWideIntegers() {
+    ScriptExecutor executor;
+    ScriptParser parser;
+    const auto parsed = parser.parse(
+        "SET $n 2147483647\nINC $n\nADD $n 3000000000\nDEC $n\n"
+        "IF $n == 5147483647 AND \"9.5\" < 10 AND \"9223372036854775807.5\" > 9223372036854775807\n"
+        "  LOG passed\n"
+        "ENDIF\n");
+    QVERIFY(!parsed.hasErrors());
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parsed);
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(logged.size(), 1);
+    QCOMPARE(logged.first().first().toString(), "passed");
+}
+
+void TestScriptExecutor::rejectsIntegerOverflow() {
+    for (const QString &source : {QStringLiteral("SET $n 9223372036854775807\nINC $n"),
+                                  QStringLiteral("SET $n -9223372036854775808\nDEC $n")}) {
+        ScriptExecutor executor;
+        ScriptParser parser;
+        const auto parsed = parser.parse(source);
+        QVERIFY(!parsed.hasErrors());
+        QSignalSpy errors(&executor, &ScriptExecutor::executionError);
+        QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+        executor.execute(parsed);
+        QVERIFY(finished.wait(1000));
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(errors.first().first().toInt(), 2);
+    }
 }
 
 QTEST_MAIN(TestScriptExecutor)
