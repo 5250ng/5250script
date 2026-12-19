@@ -280,7 +280,7 @@ void ScriptExecutor::executeStep() {
             }
         }
 
-        m_execStack.removeLast();
+        popExecFrame();
 
         // Implicit return: if we've popped back to the call frame's depth, return from function
         if (!m_callStack.isEmpty() &&
@@ -292,6 +292,20 @@ void ScriptExecutor::executeStep() {
     // All done
     m_running = false;
     emit executionFinished();
+}
+
+void ScriptExecutor::popExecFrame() {
+    const bool finishedRepeat = m_execStack.last().repeatCount > 0;
+    m_execStack.removeLast();
+    if (!finishedRepeat)
+        return;
+
+    for (auto frame = m_execStack.crbegin(); frame != m_execStack.crend(); ++frame) {
+        if (frame->repeatCount > 0) {
+            setVariable("$REPEAT_INDEX", QString::number(frame->currentRepeat));
+            return;
+        }
+    }
 }
 
 void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
@@ -564,7 +578,7 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         }
         // Pop exec frames down to call frame depth
         while (m_execStack.size() > m_callStack.last().execStackDepth) {
-            m_execStack.removeLast();
+            popExecFrame();
         }
         returnFromFunction();
         scheduleNextStep();
@@ -926,7 +940,7 @@ void ScriptExecutor::unwindToTopLevel() {
     while (!m_callStack.isEmpty()) {
         // Pop any exec frames opened inside the current function (nested IF/WHILE/REPEAT bodies)
         while (m_execStack.size() > m_callStack.last().execStackDepth) {
-            m_execStack.removeLast();
+            popExecFrame();
         }
         returnFromFunction();
     }
