@@ -48,6 +48,7 @@ class TestScriptExecutor : public QObject {
   private slots:
     void onTimeoutFromInsideFunction();
     void argumentsUseCallerVariables();
+    void emptyWhileWaitsForConditionToChange();
     void stoppingCancelsPendingStep();
 };
 
@@ -71,6 +72,33 @@ void TestScriptExecutor::argumentsUseCallerVariables() {
     QCOMPARE(logged.size(), 2);
     QCOMPARE(logged[0].first().toString(), "2 1");
     QCOMPARE(logged[1].first().toString(), "1 2");
+}
+
+void TestScriptExecutor::emptyWhileWaitsForConditionToChange() {
+    FakeScreen screen;
+    screen.setKeyboardState(ScreenInterface::KeyboardState::Locked);
+    ScriptExecutor executor;
+    executor.setScreen(&screen);
+    ScriptParser parser;
+    const auto parsed = parser.parse(
+        "GLOBAL DELAY 10\n"
+        "WHILE $KEYBOARD_STATE == \"LOCKED\"\n"
+        "ENDWHILE\n"
+        "LOG \"unlocked\"\n");
+    QVERIFY(!parsed.hasErrors());
+
+    QSignalSpy delayed(&executor, &ScriptExecutor::delayScheduled);
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parsed);
+    QTRY_VERIFY(delayed.size() >= 5 || !finished.isEmpty());
+    QVERIFY(logged.isEmpty());
+    QVERIFY(executor.isRunning());
+    screen.setKeyboardState(ScreenInterface::KeyboardState::Unlocked);
+    executor.notifyTerminalStateChanged();
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(logged.size(), 1);
+    QCOMPARE(logged.first().first().toString(), "unlocked");
 }
 
 // Regression test for #3: ON TIMEOUT must fire even when the EXPECT that
