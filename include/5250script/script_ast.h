@@ -178,6 +178,10 @@ struct ASTNode {
 
     // ELSE branch for IF nodes
     QVector<std::shared_ptr<ASTNode>> elseChildren;
+
+    // When present, resolve the integer operands from these variables.
+    QString intVariable;
+    QString intVariable2;
 };
 
 struct ParseError {

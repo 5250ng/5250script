@@ -31,6 +31,7 @@ class TestScriptParser : public QObject {
     void testComments();
     void testUnterminatedLiterals();
     void testRejectsTrailingTokens();
+    void testNumericStatementArguments();
     void testTypeInput();
     void testPressKey();
     void testAIDKeys();
@@ -157,6 +158,24 @@ void TestScriptParser::testRejectsTrailingTokens() {
         QVERIFY(result.errors.first().message.startsWith("Unexpected trailing token"));
     }
     QVERIFY(!m_parser->parse("TYPE \"abc\" # comment\nLOG message with spaces # comment").hasErrors());
+}
+
+void TestScriptParser::testNumericStatementArguments() {
+    for (const QString &source : {QStringLiteral("WAIT 2.5"),
+                                  QStringLiteral("REPEAT never\nENDREPEAT"),
+                                  QStringLiteral("GLOBAL EXPECT_TIMEOUT 99999999999"),
+                                  QStringLiteral("EXPECT CURSOR AT (1,x)"),
+                                  QStringLiteral("EXTRACT $x FROM 1 1 LENGTH 2.5")})
+        QVERIFY(m_parser->parse(source).hasErrors());
+
+    const auto parsed = m_parser->parse(
+        "SET $decimal 1.5\nEXPECT CURSOR AT (1,2)\nEXPECT TEXT \"x\" AT (3,4)");
+    QVERIFY(!parsed.hasErrors());
+    QCOMPARE(parsed.root->children[0]->stringValue, "1.5");
+    QCOMPARE(parsed.root->children[1]->intValue, 1);
+    QCOMPARE(parsed.root->children[1]->intValue2, 2);
+    QCOMPARE(parsed.root->children[2]->intValue, 3);
+    QCOMPARE(parsed.root->children[2]->intValue2, 4);
 }
 
 void TestScriptParser::testEmptyScript() {

@@ -51,6 +51,8 @@ class TestScriptExecutor : public QObject {
     void rejectsIntegerOverflow();
     void onTimeoutFromInsideFunction();
     void quotedNumericTextComparesLexicographically();
+    void resolvesNumericVariablesAndParenthesizedExpect();
+    void parenthesizedExpectRejectsInvalidColumn();
     void aidTimeoutJumpsToHandler();
     void normalAidRejectsHostLockedKeyboard();
     void systemRequestDoesNotWaitForUnlock();
@@ -375,6 +377,56 @@ void TestScriptExecutor::rejectsCursorPositionOutsideScreen() {
         QVERIFY(cursor.isEmpty());
         QCOMPARE(errors.size(), 1);
     }
+}
+
+void TestScriptExecutor::resolvesNumericVariablesAndParenthesizedExpect() {
+    FakeScreen screen;
+    ScriptExecutor executor;
+    executor.setScreen(&screen);
+    executor.setInitialVariables({{"$SESSION_PASSWORD", "2"}});
+    ScriptParser parser;
+    const auto parsed = parser.parse(
+        "SET $n 2\nSET $total 1\n"
+        "REPEAT $n\nINC $total\nENDREPEAT\n"
+        "ADD $total $SESSION_PASSWORD\n"
+        "EXTRACT $text FROM $n 1 LENGTH $n\n"
+        "EXTRACT $line LINE $n\n"
+        "EXPECT CURSOR AT (1,1)\nLOG \"$EXPECT_RESULT\"\n"
+        "EXPECT TEXT \"  \" AT (1,1)\nLOG \"$EXPECT_RESULT\"\n"
+        "IF $total == 5 AND $text == \"  \" AND $line CONTAINS \"  \" AND 9.5 < 10\n"
+        "  TYPE $total\n"
+        "  LOG \"$total\"\n"
+        "ENDIF\n");
+    QVERIFY(!parsed.hasErrors());
+
+    QSignalSpy keys(&executor, &ScriptExecutor::injectKeyPress);
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parsed);
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(keys.size(), 1);
+    QCOMPARE(keys.first().at(2).toString(), "5");
+    QCOMPARE(logged.size(), 3);
+    QCOMPARE(logged[0].first().toString(), "OK");
+    QCOMPARE(logged[1].first().toString(), "OK");
+    QCOMPARE(logged[2].first().toString(), "********");
+}
+
+void TestScriptExecutor::parenthesizedExpectRejectsInvalidColumn() {
+    FakeScreen screen;
+    ScriptExecutor executor;
+    executor.setScreen(&screen);
+    ScriptParser parser;
+    const auto parsed = parser.parse(
+        "GLOBAL EXPECT_TIMEOUT 0\nEXPECT TEXT \"\" AT (1,81)\nLOG \"$EXPECT_RESULT\"");
+    QVERIFY(!parsed.hasErrors());
+
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parsed);
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(logged.size(), 1);
+    QCOMPARE(logged.first().first().toString(), "TIMEOUT");
 }
 
 QTEST_MAIN(TestScriptExecutor)

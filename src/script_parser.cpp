@@ -19,6 +19,7 @@
 #include "script_language.h"
 #include <algorithm>
 #include <functional>
+#include <limits>
 
 namespace core::scripting {
 
@@ -268,10 +269,11 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
     // Input
     case TokenType::TYPE:
         node->type = NodeType::TypeInput;
-        if (tokens.size() > 1 && tokens[1].type == TokenType::STRING_LITERAL)
+        if (tokens.size() > 1 && (tokens[1].type == TokenType::STRING_LITERAL ||
+                                  tokens[1].type == TokenType::VARIABLE))
             node->stringValue = tokens[1].value;
         else
-            error(node->line, "TYPE requires a double-quoted string");
+            error(node->line, "TYPE requires a double-quoted string or variable");
         expectEnd(tokens, 2);
         return node;
 
@@ -320,30 +322,36 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
     case TokenType::EXTRACT: return parseExtract(tokens);
 
     // Timing
-    case TokenType::WAIT:
+    case TokenType::WAIT: {
         node->type = NodeType::Wait;
-        node->intValue = (tokens.size() > 1) ? tokens[1].value.toInt() : 1000;
-        expectEnd(tokens, 2);
+        int pos = 1;
+        node->intValue = pos < tokens.size() ? parseInteger(tokens, pos, 0) : 1000;
+        expectEnd(tokens, pos);
         return node;
-    case TokenType::GLOBAL:
+    }
+    case TokenType::GLOBAL: {
+        constexpr int minInt = std::numeric_limits<int>::min();
+        int pos = 2;
         if (tokens.size() >= 2 && tokens[1].type == TokenType::DELAY) {
             node->type = NodeType::GlobalDelay;
-            node->intValue = (tokens.size() > 2) ? tokens[2].value.toInt() : 0;
-            if (node->intValue < 0) node->intValue = 0;
+            node->intValue = pos < tokens.size() ? parseInteger(tokens, pos, minInt) : 0;
+            node->intValue = std::max(0, node->intValue);
         } else if (tokens.size() >= 2 && tokens[1].type == TokenType::JITTER) {
             node->type = NodeType::GlobalJitter;
-            node->intValue = (tokens.size() > 2) ? tokens[2].value.toInt() : 0;
-            node->intValue2 = (tokens.size() > 3) ? tokens[3].value.toInt() : 0;
-            if (node->intValue < 0) node->intValue = 0;
-            if (node->intValue2 < node->intValue) node->intValue2 = node->intValue;
+            node->intValue = pos < tokens.size() ? parseInteger(tokens, pos, minInt) : 0;
+            node->intValue2 = pos < tokens.size() ? parseInteger(tokens, pos, minInt) : 0;
+            node->intValue = std::max(0, node->intValue);
+            node->intValue2 = std::max(node->intValue, node->intValue2);
         } else if (tokens.size() >= 2 && tokens[1].type == TokenType::EXPECT_TIMEOUT) {
             node->type = NodeType::GlobalExpectTimeout;
-            node->intValue = (tokens.size() > 2) ? tokens[2].value.toInt() : 30000;
+            node->intValue = pos < tokens.size() ? parseInteger(tokens, pos, minInt) : 30000;
             if (node->intValue < 0) node->intValue = 30000;
         } else {
             error(node->line, "GLOBAL requires DELAY, JITTER, or EXPECT_TIMEOUT");
         }
+        expectEnd(tokens, pos);
         return node;
+    }
 
     // Variables
     case TokenType::SET: return parseSet(tokens);
@@ -362,11 +370,13 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
     // Control flow
     case TokenType::IF: return parseIf(tokens);
     case TokenType::WHILE: return parseWhile(tokens);
-    case TokenType::REPEAT:
+    case TokenType::REPEAT: {
         node->type = NodeType::Repeat;
-        node->intValue = (tokens.size() > 1) ? tokens[1].value.toInt() : 1;
-        expectEnd(tokens, 2);
+        int pos = 1;
+        node->intValue = pos < tokens.size() ? parseInteger(tokens, pos, 0, &node->intVariable) : 1;
+        expectEnd(tokens, pos);
         return node;
+    }
     case TokenType::LABEL:
         node->type = NodeType::Label;
         if (tokens.size() > 1)
@@ -483,11 +493,10 @@ std::shared_ptr<ASTNode> ScriptParser::parseExpect(const TokenLine &tokens) {
             if (idx < tokens.size() && tokens[idx].type == TokenType::ROW) {
                 idx++;
                 node->expectType = ExpectType::TextAtRow;
-                node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
+                node->intValue = parseInteger(tokens, idx, 0);
             } else {
                 node->expectType = ExpectType::TextAtPos;
-                node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
-                node->intValue2 = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
+                parseCoordinates(tokens, idx, *node);
             }
         } else {
             node->expectType = ExpectType::TextAnywhere;
@@ -499,11 +508,10 @@ std::shared_ptr<ASTNode> ScriptParser::parseExpect(const TokenLine &tokens) {
         if (idx < tokens.size() && tokens[idx].type == TokenType::ROW) {
             idx++;
             node->expectType = ExpectType::CursorAtRow;
-            node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
+            node->intValue = parseInteger(tokens, idx, 0);
         } else {
             node->expectType = ExpectType::CursorAtPos;
-            node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
-            node->intValue2 = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
+            parseCoordinates(tokens, idx, *node);
         }
     } else if (subType == TokenType::KEYBOARD) {
         idx++;
@@ -521,8 +529,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseExpect(const TokenLine &tokens) {
         idx++;
         node->expectType = ExpectType::FieldContains;
         if (idx < tokens.size() && tokens[idx].type == TokenType::AT) idx++;
-        node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
-        node->intValue2 = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
+        parseCoordinates(tokens, idx, *node);
         if (idx >= tokens.size() || tokens[idx].type != TokenType::CONTAINS) {
             error(node->line, "EXPECT FIELD requires CONTAINS keyword");
             return node;
@@ -559,33 +566,33 @@ std::shared_ptr<ASTNode> ScriptParser::parseExtract(const TokenLine &tokens) {
     node->varName = tokens[1].value;
     int idx = 2;
 
-    if (idx >= tokens.size()) {
-        error(node->line, "EXTRACT requires FROM, FIELD, or CURSOR after variable");
-        return node;
-    }
-
     if (tokens[idx].type == TokenType::FROM) {
         // EXTRACT $var FROM row col LENGTH n
         idx++;
         node->extractType = ExtractType::FromPosition;
-        node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
-        node->intValue2 = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
-        if (idx < tokens.size() && tokens[idx].type == TokenType::LENGTH) idx++;
-        node->stringValue = (idx < tokens.size()) ? tokens[idx].value : "1";
+        parseCoordinates(tokens, idx, *node, true);
+        const bool hasLength = idx < tokens.size() && tokens[idx].type == TokenType::LENGTH;
+        if (hasLength)
+            ++idx;
+        const int length = hasLength || idx < tokens.size()
+            ? parseInteger(tokens, idx, 0, &node->stringValue) : 1;
+        if (node->stringValue.isEmpty())
+            node->stringValue = QString::number(length);
     } else if (tokens[idx].type == TokenType::FIELD) {
         // EXTRACT $var FIELD AT row col
         node->extractType = ExtractType::FieldAt;
         idx++;
         if (idx < tokens.size() && tokens[idx].type == TokenType::AT) idx++;
-        node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
-        node->intValue2 = (idx < tokens.size()) ? tokens[idx].value.toInt() : 1;
+        parseCoordinates(tokens, idx, *node, true);
     } else if (tokens[idx].type == TokenType::CURSOR) {
         // EXTRACT $var CURSOR ROW / COL
         idx++;
         if (idx < tokens.size() && tokens[idx].type == TokenType::ROW) {
             node->extractType = ExtractType::CursorRow;
+            ++idx;
         } else if (idx < tokens.size() && tokens[idx].type == TokenType::COL) {
             node->extractType = ExtractType::CursorCol;
+            ++idx;
         } else {
             error(node->line, "EXTRACT CURSOR requires ROW or COL");
         }
@@ -593,11 +600,12 @@ std::shared_ptr<ASTNode> ScriptParser::parseExtract(const TokenLine &tokens) {
         // EXTRACT $var LINE row
         node->extractType = ExtractType::LineAt;
         idx++;
-        node->intValue = (idx < tokens.size()) ? tokens[idx].value.toInt() : 1;
+        node->intValue = parseInteger(tokens, idx, 0, &node->intVariable);
     } else {
         error(node->line, "EXTRACT requires FROM, FIELD, CURSOR, or LINE");
     }
 
+    expectEnd(tokens, idx);
     return node;
 }
 
@@ -613,6 +621,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseSet(const TokenLine &tokens) {
 
     node->varName = tokens[1].value;
     node->stringValue = tokens[2].value;
+    expectEnd(tokens, 3);
     return node;
 }
 
@@ -629,10 +638,12 @@ std::shared_ptr<ASTNode> ScriptParser::parseAdd(const TokenLine &tokens) {
     node->varName = tokens[1].value;
     bool valid = false;
     tokens[2].value.toLongLong(&valid);
-    if (!valid || tokens[2].type != TokenType::NUMBER_LITERAL)
+    if (tokens[2].type != TokenType::VARIABLE &&
+        (!valid || tokens[2].type != TokenType::NUMBER_LITERAL))
         error(node->line, "ADD requires a signed 64-bit integer operand");
     node->intValue = tokens[2].value.toInt(); // Legacy AST field for in-range literals.
     node->stringValue = tokens[2].value;
+    expectEnd(tokens, 3);
     return node;
 }
 
@@ -738,8 +749,9 @@ std::shared_ptr<ASTNode> ScriptParser::parseMoveCursor(const TokenLine &tokens) 
         else if (third == TokenType::DOWN)  node->moveCursorMode = MoveCursorMode::StepDown;
         else if (third == TokenType::LEFT)  node->moveCursorMode = MoveCursorMode::StepLeft;
         else                                node->moveCursorMode = MoveCursorMode::StepRight;
-        node->intValue = (tokens.size() > 3) ? tokens[3].value.toInt() : 1;
-        if (node->intValue < 1) node->intValue = 1;
+        int pos = 3;
+        node->intValue = pos < tokens.size() ? parseInteger(tokens, pos, 1) : 1;
+        expectEnd(tokens, pos);
         return node;
     }
 
@@ -754,11 +766,8 @@ std::shared_ptr<ASTNode> ScriptParser::parseMoveCursor(const TokenLine &tokens) 
     if (tokens[idx].type == TokenType::LPAREN) {
         // MOVE CURSOR AT (row,col)
         node->moveCursorMode = MoveCursorMode::Position;
-        idx++; // skip (
-        if (idx < tokens.size()) node->intValue = tokens[idx++].value.toInt();  // row
-        if (idx < tokens.size() && tokens[idx].type == TokenType::COMMA) idx++; // skip ,
-        if (idx < tokens.size()) node->intValue2 = tokens[idx++].value.toInt(); // col
-        // skip )
+        parseCoordinates(tokens, idx, *node);
+        expectEnd(tokens, idx);
     } else if (tokens[idx].type == TokenType::INPUTFIELD) {
         // MOVE CURSOR AT INPUTFIELD n
         node->moveCursorMode = MoveCursorMode::FieldIndex;
@@ -1067,6 +1076,46 @@ std::shared_ptr<ASTNode> ScriptParser::parseCall(const TokenLine &tokens) {
 
     expectEnd(tokens, idx);
     return node;
+}
+
+int ScriptParser::parseInteger(const TokenLine &tokens, int &pos, int minimum, QString *variable) {
+    if (pos >= tokens.size()) {
+        error(tokens.first().line, "Expected an integer argument");
+        return 0;
+    }
+    const auto &token = tokens[pos++];
+    if (variable && token.type == TokenType::VARIABLE) {
+        *variable = token.value;
+        return 0;
+    }
+    bool valid = false;
+    const int value = token.value.toInt(&valid);
+    if (!valid || value < minimum || token.type != TokenType::NUMBER_LITERAL) {
+        error(token.line, "Invalid integer argument");
+        return 0;
+    }
+    return value;
+}
+
+void ScriptParser::parseCoordinates(const TokenLine &tokens, int &pos, ASTNode &node, bool allowVariables) {
+    const bool parenthesized = pos < tokens.size() && tokens[pos].type == TokenType::LPAREN;
+    if (parenthesized)
+        ++pos;
+    node.intValue = parseInteger(tokens, pos, 0, allowVariables ? &node.intVariable : nullptr);
+    if (parenthesized) {
+        if (pos >= tokens.size() || tokens[pos].type != TokenType::COMMA) {
+            error(node.line, "Expected ',' between row and column");
+            return;
+        }
+        ++pos;
+    }
+    node.intValue2 = parseInteger(tokens, pos, 0, allowVariables ? &node.intVariable2 : nullptr);
+    if (parenthesized) {
+        if (pos < tokens.size() && tokens[pos].type == TokenType::RPAREN)
+            ++pos;
+        else
+            error(node.line, "Expected ')' after row and column");
+    }
 }
 
 void ScriptParser::expectEnd(const TokenLine &tokens, qsizetype pos) {

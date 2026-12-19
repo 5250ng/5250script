@@ -509,16 +509,21 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         bool validValue = false;
         bool validOffset = true;
         const qint64 value = resolveVariable(node->varName).toLongLong(&validValue);
-        const qint64 offset = node->type == NodeType::Add
-            ? (node->stringValue.isEmpty() ? node->intValue : node->stringValue.toLongLong(&validOffset))
-            : (node->type == NodeType::Inc ? 1 : -1);
+        qint64 offset = node->type == NodeType::Inc ? 1 : -1;
+        bool secret = m_secretVariables.contains(node->varName);
+        if (node->type == NodeType::Add) {
+            const bool variable = node->stringValue.startsWith('$');
+            const QString operand = variable ? resolveVariable(node->stringValue) : node->stringValue;
+            offset = operand.isEmpty() && !variable ? node->intValue : operand.toLongLong(&validOffset);
+            secret |= variable && m_secretVariables.contains(node->stringValue);
+        }
         qint64 result = 0;
         if (!validValue || !validOffset || qAddOverflow(value, offset, &result)) {
             emit executionError(node->line, "Arithmetic requires signed 64-bit integers and a result in range.");
             stop();
             break;
         }
-        setVariable(node->varName, QString::number(result), m_secretVariables.contains(node->varName));
+        setVariable(node->varName, QString::number(result), secret);
         scheduleNextStep();
         break;
     }
@@ -551,9 +556,15 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
     }
 
     case NodeType::Repeat: {
-        if (!node->children.isEmpty() && node->intValue > 0) {
+        int count = node->intValue;
+        if (!resolveInteger(count, node->intVariable)) {
+            emit executionError(node->line, "REPEAT requires a nonnegative integer count.");
+            stop();
+            break;
+        }
+        if (!node->children.isEmpty() && count > 0) {
             setVariable("$REPEAT_INDEX", "0");
-            m_execStack.append({&node->children, 0, node->intValue, 0});
+            m_execStack.append({&node->children, 0, count, 0});
         }
         scheduleNextStep();
         break;
@@ -702,15 +713,31 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
 
     case NodeType::Extract: {
         updateBuiltinVariables();
+        int row = node->intValue;
+        int col = node->intValue2;
+        if (!resolveInteger(row, node->intVariable) || !resolveInteger(col, node->intVariable2)) {
+            emit executionError(node->line, "EXTRACT requires integer coordinates.");
+            stop();
+            break;
+        }
+
         QString value;
         switch (node->extractType) {
         case ExtractType::FromPosition: {
-            int len = node->stringValue.toInt();
-            value = readScreenText(node->intValue - 1, node->intValue2 - 1, len);
+            bool validLength = false;
+            const QString argument = node->stringValue.startsWith('$')
+                ? resolveVariable(node->stringValue) : node->stringValue;
+            const int length = argument.toInt(&validLength);
+            if (!validLength || length < 0) {
+                emit executionError(node->line, "EXTRACT requires a nonnegative integer length.");
+                stop();
+                return;
+            }
+            value = readScreenText(row - 1, col - 1, length);
             break;
         }
         case ExtractType::FieldAt:
-            value = readFieldText(node->intValue - 1, node->intValue2 - 1);
+            value = readFieldText(row - 1, col - 1);
             break;
         case ExtractType::CursorRow:
             if (m_screen) {
@@ -723,9 +750,8 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
             }
             break;
         case ExtractType::LineAt: {
-            int row = node->intValue - 1; // 1-based to 0-based
-            if (m_screen && row >= 0 && row < m_screen->rows()) {
-                value = readScreenText(row, 0, m_screen->cols());
+            if (m_screen && row > 0 && row <= m_screen->rows()) {
+                value = readScreenText(row - 1, 0, m_screen->cols());
             }
             break;
         }
@@ -918,6 +944,14 @@ QString ScriptExecutor::resolveVariable(const QString &name) const {
     return name.startsWith(QLatin1String("$SESSION_")) ? QString() : QStringLiteral("0");
 }
 
+bool ScriptExecutor::resolveInteger(int &value, const QString &variable) const {
+    if (variable.isEmpty())
+        return true;
+    bool valid = false;
+    value = resolveVariable(variable).toInt(&valid);
+    return valid && value >= 0;
+}
+
 void ScriptExecutor::setVariable(const QString &name, const QString &value, bool secret) {
     m_variables[name] = value;
     if (secret)
@@ -1060,8 +1094,9 @@ int ScriptExecutor::boundedCursorSteps(int count, bool wraps) const {
 
 QString ScriptExecutor::readScreenText(int row, int col, int length) const {
     if (!m_screen) return {};
-    if (row < 0 || row >= m_screen->rows() || col < 0) return {};
-    return m_screen->readText(row, col, length);
+    if (row < 0 || row >= m_screen->rows() || col < 0 || col >= m_screen->cols())
+        return {};
+    return m_screen->readText(row, col, std::min(length, m_screen->cols() - col));
 }
 
 QString ScriptExecutor::readFieldText(int row, int col) const {
@@ -1082,7 +1117,8 @@ bool ScriptExecutor::screenContainsText(const QString &text) const {
 
 bool ScriptExecutor::screenContainsTextAt(const QString &text, int row, int col) const {
     if (!m_screen) return false;
-    if (row < 0 || row >= m_screen->rows() || col < 0) return false;
+    if (row < 0 || row >= m_screen->rows() || col < 0 || col >= m_screen->cols())
+        return false;
     QString screenText = m_screen->readText(row, col, text.length());
     return screenText == text;
 }
