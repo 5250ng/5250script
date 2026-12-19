@@ -49,6 +49,7 @@ class TestScriptExecutor : public QObject {
     void onTimeoutFromInsideFunction();
     void argumentsUseCallerVariables();
     void emptyWhileWaitsForConditionToChange();
+    void nestedRepeatRestoresOuterIndex();
     void stoppingCancelsPendingStep();
 };
 
@@ -99,6 +100,36 @@ void TestScriptExecutor::emptyWhileWaitsForConditionToChange() {
     QVERIFY(finished.wait(1000));
     QCOMPARE(logged.size(), 1);
     QCOMPARE(logged.first().first().toString(), "unlocked");
+}
+
+void TestScriptExecutor::nestedRepeatRestoresOuterIndex() {
+    ScriptExecutor executor;
+    ScriptParser parser;
+    const auto parsed = parser.parse(
+        "DEF nested()\n"
+        "  REPEAT 3\n"
+        "    RETURN\n"
+        "  ENDREPEAT\n"
+        "ENDDEF\n"
+        "REPEAT 2\n"
+        "  REPEAT 3\n"
+        "    LOG \"inner=$REPEAT_INDEX\"\n"
+        "  ENDREPEAT\n"
+        "  LOG \"outer=$REPEAT_INDEX\"\n"
+        "  CALL nested()\n"
+        "  LOG \"returned=$REPEAT_INDEX\"\n"
+        "ENDREPEAT\n");
+    QVERIFY(!parsed.hasErrors());
+
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parsed);
+    QVERIFY(finished.wait(1000));
+    QStringList messages;
+    for (const auto &entry : logged)
+        messages.append(entry.first().toString());
+    QCOMPARE(messages, (QStringList{"inner=0", "inner=1", "inner=2", "outer=0", "returned=0",
+                                   "inner=0", "inner=1", "inner=2", "outer=1", "returned=1"}));
 }
 
 // Regression test for #3: ON TIMEOUT must fire even when the EXPECT that

@@ -124,6 +124,7 @@ class ScriptExecutor : public QObject {
         int currentRepeat;
     };
     QVector<ExecFrame> m_execStack;
+    void popExecFrame();
 
     // Variables
     QHash<QString, QString> m_variables;
