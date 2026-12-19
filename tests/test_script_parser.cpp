@@ -30,6 +30,7 @@ class TestScriptParser : public QObject {
     void testEmptyScript();
     void testComments();
     void testUnterminatedLiterals();
+    void testRejectsTrailingTokens();
     void testTypeInput();
     void testPressKey();
     void testAIDKeys();
@@ -137,6 +138,25 @@ void TestScriptParser::testUnterminatedLiterals() {
         QCOMPARE(result.errors.first().line, 1);
         QCOMPARE(result.errors.first().message, "Unterminated string literal");
     }
+}
+
+void TestScriptParser::testRejectsTrailingTokens() {
+    for (const QString &source : {QStringLiteral("IF $A == 1 && $B == 99\nENDIF"),
+                                  QStringLiteral("WHILE $A == 2 $B == 2\nENDWHILE"),
+                                  QStringLiteral("IF 1 == 1\nELSE IF 1 == 2\nENDIF"),
+                                  QStringLiteral("TYPE \"abc\" \"def\""),
+                                  QStringLiteral("PRESS ENTER ENTER"),
+                                  QStringLiteral("WAIT 5s"),
+                                  QStringLiteral("DEF f() junk\nENDDEF"),
+                                  QStringLiteral("DEF f()\nENDDEF\nCALL f() junk"),
+                                  QStringLiteral("LABEL start junk"),
+                                  QStringLiteral("INPUT \"Value\" $value junk"),
+                                  QStringLiteral("EXPECT TEXT \"x\" AT 1 2 3 4")}) {
+        const auto result = m_parser->parse(source);
+        QVERIFY(result.hasErrors());
+        QVERIFY(result.errors.first().message.startsWith("Unexpected trailing token"));
+    }
+    QVERIFY(!m_parser->parse("TYPE \"abc\" # comment\nLOG message with spaces # comment").hasErrors());
 }
 
 void TestScriptParser::testEmptyScript() {

@@ -250,13 +250,15 @@ TokenLine ScriptLexer::tokenizeLine(const QString &line, int lineNumber) {
 
     tokens.append(first);
 
-    // TYPE: requires a double-quoted string
-    if (first.type == TokenType::TYPE) {
+    if (first.type == TokenType::TYPE || first.type == TokenType::ABORT) {
         skipWhitespace(line, pos);
-        if (pos < line.length() && line[pos] == '"') {
-            tokens.append(readStringLiteral(line, pos, lineNumber));
+        if (pos < line.length() && line[pos] != '#') {
+            const bool quoted = line[pos] == '"';
+            auto argument = nextToken(line, pos, lineNumber);
+            if (!quoted)
+                argument.type = TokenType::UNKNOWN;
+            tokens.append(argument);
         }
-        return tokens;
     }
 
     // LOG: rest of line is the message (but may be quoted)
@@ -272,18 +274,9 @@ TokenLine ScriptLexer::tokenizeLine(const QString &line, int lineNumber) {
                 QString payload = line.mid(pos, hashPos - pos).trimmed();
                 tokens.append(ScriptToken(TokenType::STRING_LITERAL, payload, lineNumber, pos + 1,
                                           payload.length()));
+                return tokens;
             }
         }
-        return tokens;
-    }
-
-    // ABORT: optional message
-    if (first.type == TokenType::ABORT) {
-        skipWhitespace(line, pos);
-        if (pos < line.length() && line[pos] == '"') {
-            tokens.append(readStringLiteral(line, pos, lineNumber));
-        }
-        return tokens;
     }
 
     // General tokenization for remaining tokens on the line
