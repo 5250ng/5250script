@@ -38,7 +38,6 @@ QStringList ScriptSymbols::variableNames() const {
 }
 
 ScriptSymbols scanSymbols(const QString &source) {
-    static const QRegularExpression interpolated(QStringLiteral("\\$[A-Za-z_]\\w*"));
     ScriptSymbols symbols;
     ScriptLexer lexer;
     const QStringList lines = source.split(QRegularExpression(QStringLiteral("\\r\\n|\\r|\\n")));
@@ -79,19 +78,36 @@ ScriptSymbols scanSymbols(const QString &source) {
                 else
                     symbols.references.append(var);
             } else if (tok.type == TokenType::STRING_LITERAL) {
-                // $NAME inside a quoted string, or in an unquoted LOG message,
-                // is interpolated at run time. Columns are approximate when
-                // the string contains escapes.
-                const bool quoted = lines[i].mid(tok.column - 1, 1) == QLatin1String("\"");
-                if (!quoted && !(first == TokenType::LOG && t == 1))
+                const bool interpolates =
+                    (t == 1 && (first == TokenType::TYPE || first == TokenType::LOG ||
+                                first == TokenType::ABORT)) ||
+                    (t == 2 && first == TokenType::SET) ||
+                    first == TokenType::IF || first == TokenType::WHILE ||
+                    (t > 2 && first == TokenType::CALL) ||
+                    (t > 1 && first == TokenType::STRING_LITERAL &&
+                     tokens[1].type == TokenType::LPAREN);
+                if (!interpolates)
                     continue;
-                auto it = interpolated.globalMatch(tok.value);
-                while (it.hasNext()) {
-                    const auto m = it.next();
-                    symbols.references.append({m.captured(), lineNo,
-                                               tok.column + (quoted ? 1 : 0)
-                                                   + static_cast<int>(m.capturedStart()),
-                                               static_cast<int>(m.capturedLength())});
+                // Keep the dollar escape and name characters in sync with
+                // ScriptExecutor::interpolate. Columns are approximate if
+                // the source string contains backslash escapes.
+                const bool quoted = lines[i].mid(tok.column - 1, 1) == QLatin1String("\"");
+                for (int pos = 0; pos < tok.value.size();) {
+                    if (tok.value[pos++] != '$')
+                        continue;
+                    const int start = pos - 1;
+                    if (pos < tok.value.size() && tok.value[pos] == '$') {
+                        ++pos;
+                        continue;
+                    }
+                    while (pos < tok.value.size() &&
+                           (tok.value[pos].isLetterOrNumber() || tok.value[pos] == '_'))
+                        ++pos;
+                    if (pos > start + 1) {
+                        symbols.references.append({tok.value.mid(start, pos - start), lineNo,
+                                                   tok.column + (quoted ? 1 : 0) + start,
+                                                   pos - start});
+                    }
                 }
             }
         }
