@@ -464,6 +464,7 @@ void TestScriptParser::testSetIncDecAdd() {
     QCOMPARE(result.root->children[1]->type, NodeType::Inc);
     QCOMPARE(result.root->children[2]->type, NodeType::Dec);
     QCOMPARE(result.root->children[3]->type, NodeType::Add);
+    QCOMPARE(result.root->children[3]->stringValue, "5");
     QCOMPARE(result.root->children[3]->intValue, 5);
 }
 

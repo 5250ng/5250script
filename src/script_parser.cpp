@@ -613,7 +613,12 @@ std::shared_ptr<ASTNode> ScriptParser::parseAdd(const TokenLine &tokens) {
     }
 
     node->varName = tokens[1].value;
-    node->intValue = tokens[2].value.toInt();
+    bool valid = false;
+    tokens[2].value.toLongLong(&valid);
+    if (!valid || tokens[2].type != TokenType::NUMBER_LITERAL)
+        error(node->line, "ADD requires a signed 64-bit integer operand");
+    node->intValue = tokens[2].value.toInt(); // Legacy AST field for in-range literals.
+    node->stringValue = tokens[2].value;
     return node;
 }
 

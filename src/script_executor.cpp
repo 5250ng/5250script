@@ -19,6 +19,10 @@
 #include <algorithm>
 #include <utility>
 
+#include <QRegularExpression>
+#include <QtNumeric>
+#include <optional>
+
 namespace core::scripting {
 
 ScriptExecutor::ScriptExecutor(QObject *parent)
@@ -483,23 +487,22 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
         break;
     }
 
-    case NodeType::Inc: {
-        QString val = resolveVariable(node->varName);
-        setVariable(node->varName, QString::number(val.toInt() + 1));
-        scheduleNextStep();
-        break;
-    }
-
-    case NodeType::Dec: {
-        QString val = resolveVariable(node->varName);
-        setVariable(node->varName, QString::number(val.toInt() - 1));
-        scheduleNextStep();
-        break;
-    }
-
+    case NodeType::Inc:
+    case NodeType::Dec:
     case NodeType::Add: {
-        QString val = resolveVariable(node->varName);
-        setVariable(node->varName, QString::number(val.toInt() + node->intValue));
+        bool validValue = false;
+        bool validOffset = true;
+        const qint64 value = resolveVariable(node->varName).toLongLong(&validValue);
+        const qint64 offset = node->type == NodeType::Add
+            ? (node->stringValue.isEmpty() ? node->intValue : node->stringValue.toLongLong(&validOffset))
+            : (node->type == NodeType::Inc ? 1 : -1);
+        qint64 result = 0;
+        if (!validValue || !validOffset || qAddOverflow(value, offset, &result)) {
+            emit executionError(node->line, "Arithmetic requires signed 64-bit integers and a result in range.");
+            stop();
+            break;
+        }
+        setVariable(node->varName, QString::number(result));
         scheduleNextStep();
         break;
     }
@@ -806,36 +809,48 @@ bool ScriptExecutor::dispatchTimeoutHandler() {
 
 // --- Condition evaluation ---
 
+namespace {
+
+// Compare decimal operands without converting large integers to floating point.
+std::optional<int> compareNumericText(const QString &left, const QString &right) {
+    // Drop leading integer zeroes and trailing fractional zeroes when matching.
+    static const QRegularExpression decimal(
+        QStringLiteral(R"(\A([+-]?)0*([0-9]+)(?:\.([0-9]*?[1-9])?0*)?\z)"));
+    const auto lhs = decimal.match(QStringView(left).trimmed());
+    const auto rhs = decimal.match(QStringView(right).trimmed());
+    if (!lhs.hasMatch() || !rhs.hasMatch())
+        return std::nullopt;
+
+    const auto isNegative = [](const QRegularExpressionMatch &number) {
+        return number.capturedView(1) == QLatin1String("-") &&
+               (number.capturedView(2) != QLatin1String("0") || number.capturedLength(3) > 0);
+    };
+    const bool leftNegative = isNegative(lhs);
+    const bool rightNegative = isNegative(rhs);
+    if (leftNegative != rightNegative)
+        return leftNegative ? -1 : 1;
+
+    const auto lhsInteger = lhs.capturedView(2);
+    const auto rhsInteger = rhs.capturedView(2);
+    int order = 0;
+    if (lhsInteger.size() != rhsInteger.size())
+        order = lhsInteger.size() < rhsInteger.size() ? -1 : 1;
+    else
+        order = lhsInteger.compare(rhsInteger);
+    if (order == 0)
+        order = lhs.capturedView(3).compare(rhs.capturedView(3));
+    return leftNegative ? -order : order;
+}
+
+} // namespace
+
 bool ScriptExecutor::evaluateCondition(const QString &left, CompareOp op, const QString &right,
                                        bool compareAsText) const {
-    // CONTAINS is always a string operation
     if (op == CompareOp::Contains)
         return left.contains(right);
 
-    // IsSet is handled directly in executeNode, should never reach here
-    if (op == CompareOp::IsSet)
-        return false;
-
-    // Try numeric comparison first
-    bool leftIsNum = false, rightIsNum = false;
-    int leftNum = left.toInt(&leftIsNum);
-    int rightNum = right.toInt(&rightIsNum);
-
-    if (!compareAsText && leftIsNum && rightIsNum) {
-        switch (op) {
-        case CompareOp::Eq: return leftNum == rightNum;
-        case CompareOp::Ne: return leftNum != rightNum;
-        case CompareOp::Lt: return leftNum < rightNum;
-        case CompareOp::Gt: return leftNum > rightNum;
-        case CompareOp::Le: return leftNum <= rightNum;
-        case CompareOp::Ge: return leftNum >= rightNum;
-        case CompareOp::Contains: break; // handled above
-        case CompareOp::IsSet: break;    // handled in executeNode
-        }
-    }
-
-    // String comparison
-    int cmp = left.compare(right);
+    const auto numericOrder = compareAsText ? std::nullopt : compareNumericText(left, right);
+    const int cmp = numericOrder ? *numericOrder : left.compare(right);
     switch (op) {
     case CompareOp::Eq: return cmp == 0;
     case CompareOp::Ne: return cmp != 0;
@@ -843,8 +858,9 @@ bool ScriptExecutor::evaluateCondition(const QString &left, CompareOp op, const 
     case CompareOp::Gt: return cmp > 0;
     case CompareOp::Le: return cmp <= 0;
     case CompareOp::Ge: return cmp >= 0;
-    case CompareOp::Contains: break; // handled above
-    case CompareOp::IsSet: break;    // handled in executeNode
+    case CompareOp::Contains:
+    case CompareOp::IsSet:
+        return false;
     }
     return false;
 }
