@@ -149,6 +149,7 @@ class ScriptExecutor : public QObject {
     bool keyboardLockedByInput(bool lockedBefore, int line);
     void injectText(const QString &text, int line);
     void waitForKeyboardUnlock(int line);
+    bool dispatchTimeoutHandler();
     bool rejectInputIfErrorLocked(int line);
     void handleKeyboardError(int line);
 
