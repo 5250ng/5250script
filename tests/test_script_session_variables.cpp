@@ -16,6 +16,7 @@
 
 #include <5250script/script_executor.h>
 #include <5250script/script_parser.h>
+#include <5250script/script_utils.h>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
@@ -72,6 +73,18 @@ class TestScriptSessionVariables : public QObject {
     Q_OBJECT
 
   private slots:
+    void extractsSessionVariablesFromInterpolatedStrings() {
+        const auto names = extractSessionVariables(
+            "TYPE \"$SESSION_USERNAME : $$SESSION_ESCAPED $SESSION_USERNAME\"\n"
+            "LOG $$$SESSION_PASSWORD\n"
+            "INPUT \"Describe $SESSION_LITERAL\" $value\n"
+            "EXPECT TEXT \"$SESSION_EXPECTED\"\n"
+            "IF ISSET $SESSION_ACCOUNT\n"
+            "  LOG $OTHER # $SESSION_COMMENT\n"
+            "ENDIF\n");
+        QCOMPARE(names, (QStringList{"$SESSION_ACCOUNT", "$SESSION_PASSWORD", "$SESSION_USERNAME"}));
+    }
+
     void undefinedSessionVariableIsEmptyText() {
         const Run run = runScript(QStringLiteral(
             "TYPE \"[$SESSION_PASSWORD]\"\n"
