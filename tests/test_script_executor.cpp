@@ -47,8 +47,31 @@ class TestScriptExecutor : public QObject {
 
   private slots:
     void onTimeoutFromInsideFunction();
+    void argumentsUseCallerVariables();
     void stoppingCancelsPendingStep();
 };
+
+void TestScriptExecutor::argumentsUseCallerVariables() {
+    ScriptExecutor executor;
+    ScriptParser parser;
+    const auto parsed = parser.parse(
+        "DEF swap($a, $b)\n"
+        "  LOG \"$a $b\"\n"
+        "ENDDEF\n"
+        "SET $a 1\n"
+        "SET $b 2\n"
+        "CALL swap($b, $a)\n"
+        "LOG \"$a $b\"\n");
+    QVERIFY(!parsed.hasErrors());
+
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parsed);
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(logged.size(), 2);
+    QCOMPARE(logged[0].first().toString(), "2 1");
+    QCOMPARE(logged[1].first().toString(), "1 2");
+}
 
 // Regression test for #3: ON TIMEOUT must fire even when the EXPECT that
 // times out was entered from within a CALL-ed function. Previously the
