@@ -16,6 +16,7 @@
 
 #include "script_parser.h"
 #include "script_compiler.h"
+#include "script_language.h"
 #include <algorithm>
 #include <functional>
 
@@ -149,6 +150,8 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
         // Parse the line into an AST node
         auto node = parseLine(tl);
         if (!node) continue;
+        if (language::isBuiltinVariable(node->varName))
+            error(line, QString("Built-in variable '%1' is read-only").arg(node->varName));
 
         // Determine where to append the node
         auto &target = [&]() -> QVector<std::shared_ptr<ASTNode>> & {
@@ -1003,6 +1006,8 @@ std::shared_ptr<ASTNode> ScriptParser::parseDef(const TokenLine &tokens) {
         while (idx < tokens.size() && tokens[idx].type != TokenType::RPAREN) {
             if (tokens[idx].type == TokenType::VARIABLE) {
                 const QString &name = tokens[idx].value;
+                if (language::isBuiltinVariable(name))
+                    error(node->line, QString("Built-in variable '%1' is read-only").arg(name));
                 if (node->paramNames.contains(name))
                     error(node->line, QString("Duplicate parameter '%1'").arg(name));
                 node->paramNames.append(name);
