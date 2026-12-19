@@ -55,6 +55,8 @@ class ScriptParser {
     CompareOp tokenToCompareOp(TokenType type) const;
 
     // Helpers
+    int parseInteger(const TokenLine &tokens, int &pos, int minimum, QString *variable = nullptr);
+    void parseCoordinates(const TokenLine &tokens, int &pos, ASTNode &node, bool allowVariables = false);
     void expectEnd(const TokenLine &tokens, qsizetype pos);
     void error(int line, const QString &msg);
     uint8_t aidByteForToken(TokenType type) const;

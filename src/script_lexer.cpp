@@ -255,7 +255,7 @@ TokenLine ScriptLexer::tokenizeLine(const QString &line, int lineNumber) {
         if (pos < line.length() && line[pos] != '#') {
             const bool quoted = line[pos] == '"';
             auto argument = nextToken(line, pos, lineNumber);
-            if (!quoted)
+            if (!quoted && !(first.type == TokenType::TYPE && argument.type == TokenType::VARIABLE))
                 argument.type = TokenType::UNKNOWN;
             tokens.append(argument);
         }
@@ -409,6 +409,11 @@ ScriptToken ScriptLexer::readNumber(const QString &line, int &pos, int lineNumbe
     int start = pos;
     if (line[pos] == '-') pos++;
     while (pos < line.length() && line[pos].isDigit()) pos++;
+    if (pos + 1 < line.length() && line[pos] == '.' && line[pos + 1].isDigit()) {
+        ++pos;
+        while (pos < line.length() && line[pos].isDigit())
+            ++pos;
+    }
     return ScriptToken(TokenType::NUMBER_LITERAL, line.mid(start, pos - start), lineNumber, col);
 }
 

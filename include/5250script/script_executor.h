@@ -130,6 +130,7 @@ class ScriptExecutor : public QObject {
     QHash<QString, QString> m_variables;
     QHash<QString, QString> m_initialVariables;
     QString resolveVariable(const QString &name) const;
+    bool resolveInteger(int &value, const QString &variable) const;
     void setVariable(const QString &name, const QString &value, bool secret = false);
     // usedSecret is set when the text references a secret variable.
     QString interpolateVariables(const QString &text, bool *usedSecret = nullptr) const;
