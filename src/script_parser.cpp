@@ -66,6 +66,7 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
 
         // Block terminators
         if (first == TokenType::ENDDEF) {
+            expectEnd(tl, 1);
             if (blockStack.isEmpty() || blockStack.last().node->type != NodeType::FunctionDef) {
                 error(line, "ENDDEF without matching DEF");
             } else {
@@ -74,6 +75,7 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
             continue;
         }
         if (first == TokenType::ENDIF) {
+            expectEnd(tl, 1);
             if (blockStack.isEmpty() || blockStack.last().node->type != NodeType::If) {
                 error(line, "ENDIF without matching IF");
             } else {
@@ -82,6 +84,7 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
             continue;
         }
         if (first == TokenType::ENDWHILE) {
+            expectEnd(tl, 1);
             if (blockStack.isEmpty() || blockStack.last().node->type != NodeType::While) {
                 error(line, "ENDWHILE without matching WHILE");
             } else {
@@ -90,6 +93,7 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
             continue;
         }
         if (first == TokenType::ENDREPEAT) {
+            expectEnd(tl, 1);
             if (blockStack.isEmpty() || blockStack.last().node->type != NodeType::Repeat) {
                 error(line, "ENDREPEAT without matching REPEAT");
             } else {
@@ -100,6 +104,7 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
 
         // ELSE
         if (first == TokenType::ELSE) {
+            expectEnd(tl, 1);
             if (blockStack.isEmpty() || blockStack.last().node->type != NodeType::If) {
                 error(line, "ELSE without matching IF");
             } else if (blockStack.last().inElse) {
@@ -253,6 +258,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
             node->stringValue = tokens[1].value;
         else
             error(node->line, "TYPE requires a double-quoted string");
+        expectEnd(tokens, 2);
         return node;
 
     case TokenType::PRESS:
@@ -274,6 +280,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
         node->type = NodeType::AIDKey;
         node->stringValue = tokens[0].value;
         node->aidByte = aidByteForToken(first);
+        expectEnd(tokens, 1);
         return node;
 
     // Local keys
@@ -287,6 +294,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
     case TokenType::ERASEEOF:
         node->type = NodeType::LocalKey;
         node->stringValue = tokens[0].value;
+        expectEnd(tokens, 1);
         return node;
 
     // Cursor movement
@@ -301,6 +309,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
     case TokenType::WAIT:
         node->type = NodeType::Wait;
         node->intValue = (tokens.size() > 1) ? tokens[1].value.toInt() : 1000;
+        expectEnd(tokens, 2);
         return node;
     case TokenType::GLOBAL:
         if (tokens.size() >= 2 && tokens[1].type == TokenType::DELAY) {
@@ -327,10 +336,12 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
     case TokenType::INC:
         node->type = NodeType::Inc;
         node->varName = (tokens.size() > 1) ? tokens[1].value : "";
+        expectEnd(tokens, 2);
         return node;
     case TokenType::DEC:
         node->type = NodeType::Dec;
         node->varName = (tokens.size() > 1) ? tokens[1].value : "";
+        expectEnd(tokens, 2);
         return node;
     case TokenType::ADD: return parseAdd(tokens);
 
@@ -340,6 +351,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
     case TokenType::REPEAT:
         node->type = NodeType::Repeat;
         node->intValue = (tokens.size() > 1) ? tokens[1].value.toInt() : 1;
+        expectEnd(tokens, 2);
         return node;
     case TokenType::LABEL:
         node->type = NodeType::Label;
@@ -347,6 +359,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
             node->stringValue = tokens[1].value;
         else
             error(node->line, "LABEL requires a name");
+        expectEnd(tokens, 2);
         return node;
     case TokenType::GOTO:
         node->type = NodeType::Goto;
@@ -354,6 +367,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
             node->stringValue = tokens[1].value;
         else
             error(node->line, "GOTO requires a label name");
+        expectEnd(tokens, 2);
         return node;
 
     // Functions
@@ -361,6 +375,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
     case TokenType::CALL: return parseCall(tokens);
     case TokenType::RETURN:
         node->type = NodeType::Return;
+        expectEnd(tokens, 1);
         return node;
 
     // Error handling
@@ -369,6 +384,9 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
         node->type = NodeType::Abort;
         if (tokens.size() > 1 && tokens[1].type == TokenType::STRING_LITERAL)
             node->stringValue = tokens[1].value;
+        if (tokens.size() > 1 && tokens[1].type != TokenType::STRING_LITERAL)
+            error(node->line, "ABORT requires a double-quoted message");
+        expectEnd(tokens, 2);
         return node;
 
     // Utility
@@ -376,9 +394,11 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
         node->type = NodeType::Log;
         if (tokens.size() > 1)
             node->stringValue = tokens[1].value;
+        expectEnd(tokens, 2);
         return node;
     case TokenType::PAUSE:
         node->type = NodeType::Pause;
+        expectEnd(tokens, 1);
         return node;
     case TokenType::INPUT: {
         node->type = NodeType::Input;
@@ -392,6 +412,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseLine(const TokenLine &tokens) {
             tokens[prompt + 1].type == TokenType::VARIABLE) {
             node->stringValue = tokens[prompt].value;     // prompt label
             node->varName = tokens[prompt + 1].value;     // $variable
+            expectEnd(tokens, prompt + 2);
         } else {
             error(node->line, "INPUT requires a quoted prompt and a variable (e.g., INPUT \"Name:\" $NAME "
                               "or INPUT PASSWORD \"Password:\" $PASS)");
@@ -448,11 +469,11 @@ std::shared_ptr<ASTNode> ScriptParser::parseExpect(const TokenLine &tokens) {
             if (idx < tokens.size() && tokens[idx].type == TokenType::ROW) {
                 idx++;
                 node->expectType = ExpectType::TextAtRow;
-                node->intValue = (idx < tokens.size()) ? tokens[idx].value.toInt() : 1;
+                node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
             } else {
                 node->expectType = ExpectType::TextAtPos;
                 node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
-                node->intValue2 = (idx < tokens.size()) ? tokens[idx].value.toInt() : 1;
+                node->intValue2 = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
             }
         } else {
             node->expectType = ExpectType::TextAnywhere;
@@ -464,18 +485,20 @@ std::shared_ptr<ASTNode> ScriptParser::parseExpect(const TokenLine &tokens) {
         if (idx < tokens.size() && tokens[idx].type == TokenType::ROW) {
             idx++;
             node->expectType = ExpectType::CursorAtRow;
-            node->intValue = (idx < tokens.size()) ? tokens[idx].value.toInt() : 1;
+            node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
         } else {
             node->expectType = ExpectType::CursorAtPos;
             node->intValue = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
-            node->intValue2 = (idx < tokens.size()) ? tokens[idx].value.toInt() : 1;
+            node->intValue2 = (idx < tokens.size()) ? tokens[idx++].value.toInt() : 1;
         }
     } else if (subType == TokenType::KEYBOARD) {
         idx++;
         if (idx < tokens.size() && tokens[idx].type == TokenType::UNLOCKED) {
             node->expectType = ExpectType::KeyboardUnlocked;
+            ++idx;
         } else if (idx < tokens.size() && tokens[idx].type == TokenType::ERRORLOCKED) {
             node->expectType = ExpectType::KeyboardErrorLocked;
+            ++idx;
         } else {
             error(node->line, "EXPECT KEYBOARD requires UNLOCKED or ERRORLOCKED");
         }
@@ -495,13 +518,16 @@ std::shared_ptr<ASTNode> ScriptParser::parseExpect(const TokenLine &tokens) {
             error(node->line, "EXPECT FIELD CONTAINS requires a quoted string");
             return node;
         }
-        node->stringValue = tokens[idx].value;
+        node->stringValue = tokens[idx++].value;
     } else if (subType == TokenType::MESSAGEWAITING) {
         node->expectType = ExpectType::MessageWaiting;
+        ++idx;
     } else {
         error(node->line, QString("Unknown EXPECT type: %1").arg(tokens[idx].value));
+        return node;
     }
 
+    expectEnd(tokens, idx);
     return node;
 }
 
@@ -611,6 +637,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseIf(const TokenLine &tokens) {
     // Strip trailing THEN if present
     if (pos < tokens.size() && tokens[pos].type == TokenType::THEN)
         pos++;
+    expectEnd(tokens, pos);
 
     return node;
 }
@@ -635,6 +662,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseWhile(const TokenLine &tokens) {
     // Strip trailing THEN if present
     if (pos < tokens.size() && tokens[pos].type == TokenType::THEN)
         pos++;
+    expectEnd(tokens, pos);
 
     return node;
 }
@@ -668,6 +696,7 @@ std::shared_ptr<ASTNode> ScriptParser::parseOn(const TokenLine &tokens) {
         return node;
     }
     node->stringValue = tokens[3].value; // label name
+    expectEnd(tokens, 4);
     return node;
 }
 
@@ -759,6 +788,7 @@ std::shared_ptr<ASTNode> ScriptParser::parsePressKey(const TokenLine &tokens) {
         node->type = NodeType::CharInput;
     }
 
+    expectEnd(tokens, 2);
     return node;
 }
 
@@ -966,9 +996,13 @@ std::shared_ptr<ASTNode> ScriptParser::parseDef(const TokenLine &tokens) {
             }
             idx++;
         }
-        // skip )
+        if (idx >= tokens.size())
+            error(node->line, "Expected ')' to end argument list");
+        else
+            ++idx;
     }
 
+    expectEnd(tokens, idx);
     return node;
 }
 
@@ -1003,10 +1037,19 @@ std::shared_ptr<ASTNode> ScriptParser::parseCall(const TokenLine &tokens) {
             }
             idx++;
         }
-        // skip )
+        if (idx >= tokens.size())
+            error(node->line, "Expected ')' to end argument list");
+        else
+            ++idx;
     }
 
+    expectEnd(tokens, idx);
     return node;
+}
+
+void ScriptParser::expectEnd(const TokenLine &tokens, qsizetype pos) {
+    if (pos < tokens.size())
+        error(tokens[pos].line, QString("Unexpected trailing token '%1'").arg(tokens[pos].value));
 }
 
 void ScriptParser::error(int line, const QString &msg) {
