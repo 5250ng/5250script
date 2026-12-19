@@ -806,7 +806,8 @@ bool ScriptExecutor::dispatchTimeoutHandler() {
 
 // --- Condition evaluation ---
 
-bool ScriptExecutor::evaluateCondition(const QString &left, CompareOp op, const QString &right) const {
+bool ScriptExecutor::evaluateCondition(const QString &left, CompareOp op, const QString &right,
+                                       bool compareAsText) const {
     // CONTAINS is always a string operation
     if (op == CompareOp::Contains)
         return left.contains(right);
@@ -820,7 +821,7 @@ bool ScriptExecutor::evaluateCondition(const QString &left, CompareOp op, const 
     int leftNum = left.toInt(&leftIsNum);
     int rightNum = right.toInt(&rightIsNum);
 
-    if (leftIsNum && rightIsNum) {
+    if (!compareAsText && leftIsNum && rightIsNum) {
         switch (op) {
         case CompareOp::Eq: return leftNum == rightNum;
         case CompareOp::Ne: return leftNum != rightNum;
@@ -863,7 +864,7 @@ bool ScriptExecutor::evaluateConditionNode(const ConditionNode &node) const {
         } else {
             QString left = interpolateVariables(node.left);
             QString right = interpolateVariables(node.right);
-            result = evaluateCondition(left, node.op, right);
+            result = evaluateCondition(left, node.op, right, node.compareAsText);
         }
     }
 

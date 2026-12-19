@@ -915,6 +915,7 @@ std::shared_ptr<ConditionNode> ScriptParser::parseConditionAtom(const TokenLine 
         error(tokens[0].line, "Expected condition operand");
         return node;
     }
+    const bool leftIsString = tokens[pos].type == TokenType::STRING_LITERAL;
     node->left = tokens[pos].value;
     pos++;
 
@@ -929,6 +930,7 @@ std::shared_ptr<ConditionNode> ScriptParser::parseConditionAtom(const TokenLine 
         error(tokens[0].line, "Expected right-hand operand");
         return node;
     }
+    node->compareAsText = leftIsString && tokens[pos].type == TokenType::STRING_LITERAL;
     node->right = tokens[pos].value;
     pos++;
 

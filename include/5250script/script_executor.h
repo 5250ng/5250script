@@ -162,7 +162,7 @@ class ScriptExecutor : public QObject {
     QTimer m_expectTimer;
 
     // Condition evaluation
-    bool evaluateCondition(const QString &left, CompareOp op, const QString &right) const;
+    bool evaluateCondition(const QString &left, CompareOp op, const QString &right, bool compareAsText) const;
     bool evaluateConditionNode(const ConditionNode &node) const;
 
     // GOTO support (only at root level)

@@ -47,6 +47,7 @@ class TestScriptExecutor : public QObject {
 
   private slots:
     void onTimeoutFromInsideFunction();
+    void quotedNumericTextComparesLexicographically();
     void aidTimeoutJumpsToHandler();
     void normalAidRejectsHostLockedKeyboard();
     void systemRequestDoesNotWaitForUnlock();
@@ -303,6 +304,22 @@ void TestScriptExecutor::attentionHandlesSynchronousKeyboardError() {
     QVERIFY(finished.wait(1000));
     QCOMPARE(logged.size(), 1);
     QCOMPARE(logged.first().first().toString(), "handled");
+}
+
+void TestScriptExecutor::quotedNumericTextComparesLexicographically() {
+    ScriptExecutor executor;
+    ScriptParser parser;
+    const auto parsed = parser.parse(
+        "IF \"001\" != \"1\" AND \"10\" < \"2\" AND 001 == 1\n"
+        "  LOG passed\n"
+        "ENDIF\n");
+    QVERIFY(!parsed.hasErrors());
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parsed);
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(logged.size(), 1);
+    QCOMPARE(logged.first().first().toString(), "passed");
 }
 
 QTEST_MAIN(TestScriptExecutor)
