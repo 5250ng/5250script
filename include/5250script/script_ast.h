@@ -133,6 +133,7 @@ struct ConditionNode {
     LogicalOp logicalOp = LogicalOp::None;
     std::shared_ptr<ConditionNode> lhs;
     std::shared_ptr<ConditionNode> rhs;
+    bool compareAsText = false;  // Both operands were string literals
 };
 
 struct ASTNode {
