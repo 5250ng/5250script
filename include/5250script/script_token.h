@@ -88,7 +88,8 @@ enum class TokenType {
     EOL, EOF_TOKEN,
 
     // Unknown character (unexpected input — lets the parser emit an error)
-    UNKNOWN
+    UNKNOWN,
+    UNTERMINATED_STRING
 };
 
 struct ScriptToken {

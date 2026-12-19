@@ -16,6 +16,7 @@
 
 #include "script_parser.h"
 #include "script_compiler.h"
+#include <algorithm>
 #include <functional>
 
 namespace core::scripting {
@@ -47,6 +48,12 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
 
         TokenType first = tl[0].type;
         int line = tl[0].line;
+        if (std::any_of(tl.cbegin(), tl.cend(), [](const ScriptToken &token) {
+                return token.type == TokenType::UNTERMINATED_STRING;
+            })) {
+            error(line, "Unterminated string literal");
+            continue;
+        }
 
         // Block terminators
         if (first == TokenType::ENDDEF) {

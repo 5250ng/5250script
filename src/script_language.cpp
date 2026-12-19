@@ -84,6 +84,7 @@ TokenCategory categoryOf(TokenType type) {
     case TokenType::VARIABLE:       return TokenCategory::Variable;
 
     case TokenType::EOL: case TokenType::EOF_TOKEN: case TokenType::UNKNOWN:
+    case TokenType::UNTERMINATED_STRING:
         return TokenCategory::Unknown;
     }
     return TokenCategory::Unknown;

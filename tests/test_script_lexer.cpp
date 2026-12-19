@@ -537,7 +537,7 @@ void TestScriptLexer::testTokenLengths() {
     QCOMPARE(tl[1].column, 5);
     QCOMPARE(tl[1].length, 13);
     tl = m_lexer->tokenizeLine(QStringLiteral("ABORT \"no"), 1);
-    QCOMPARE(tl[1].type, TokenType::UNKNOWN);  // unterminated
+    QCOMPARE(tl[1].type, TokenType::UNTERMINATED_STRING);  // unterminated
     QCOMPARE(tl[1].length, 3);
 }
 

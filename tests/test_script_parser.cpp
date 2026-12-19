@@ -29,6 +29,7 @@ class TestScriptParser : public QObject {
 
     void testEmptyScript();
     void testComments();
+    void testUnterminatedLiterals();
     void testTypeInput();
     void testPressKey();
     void testAIDKeys();
@@ -123,6 +124,18 @@ void TestScriptParser::init() {
 void TestScriptParser::cleanup() {
     delete m_parser;
     m_parser = nullptr;
+}
+
+void TestScriptParser::testUnterminatedLiterals() {
+    for (const QString &source : {QStringLiteral("SET $X \"hello"),
+                                  QStringLiteral("LOG \"hello"),
+                                  QStringLiteral("IF $X == \"hello"),
+                                  QStringLiteral("ABORT \"hello")}) {
+        const auto result = m_parser->parse(source);
+        QVERIFY(result.hasErrors());
+        QCOMPARE(result.errors.first().line, 1);
+        QCOMPARE(result.errors.first().message, "Unterminated string literal");
+    }
 }
 
 void TestScriptParser::testEmptyScript() {

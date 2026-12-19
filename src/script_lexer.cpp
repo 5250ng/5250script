@@ -406,8 +406,7 @@ ScriptToken ScriptLexer::readStringLiteral(const QString &line, int &pos, int li
     if (pos < line.length()) {
         pos++; // skip closing quote
     } else {
-        // Unterminated string literal — return UNKNOWN so the parser reports an error
-        return ScriptToken(TokenType::UNKNOWN, value, lineNumber, col, pos - (col - 1));
+        return ScriptToken(TokenType::UNTERMINATED_STRING, value, lineNumber, col, pos - (col - 1));
     }
     return ScriptToken(TokenType::STRING_LITERAL, value, lineNumber, col, pos - (col - 1));
 }
