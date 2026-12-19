@@ -66,6 +66,7 @@ QStringList charKeys();
 
 // Variables the executor sets itself (see ScriptExecutor).
 QStringList builtinVariables();
+bool isBuiltinVariable(const QString &name);
 
 // Index of the '#' starting a comment on the line, or -1. A '#' inside a
 // double-quoted string does not start a comment.

@@ -85,6 +85,30 @@ class TestScriptSessionVariables : public QObject {
         QCOMPARE(names, (QStringList{"$SESSION_ACCOUNT", "$SESSION_PASSWORD", "$SESSION_USERNAME"}));
     }
 
+    void sessionCredentialsAndDerivedNumbersStayMasked() {
+        const Run run = runScript(
+            "LOG \"$SESSION_USERNAME $SESSION_PASSWORD $SESSION_API_TOKEN $SCREEN_ROWS\"\n"
+            "SET $derived $SESSION_PASSWORD\nINC $derived\nDEC $derived\nADD $derived 2\n"
+            "LOG \"$derived\"\nTYPE \"$derived\"",
+            {{"$SESSION_USERNAME", "BOB"}, {"$SESSION_PASSWORD", "17"},
+             {"$SESSION_API_TOKEN", "test-token"}, {"$SCREEN_ROWS", "5"}});
+        QVERIFY(run.finished);
+        QCOMPARE(run.logs, (QStringList{"BOB ******** ******** 24", "********"}));
+        QCOMPARE(run.typed, "19");
+    }
+
+    void rejectsWritingBuiltInVariables() {
+        ScriptParser parser;
+        for (const QString &source : {QStringLiteral("SET $SCREEN_ROWS 5"),
+                                      QStringLiteral("INC $CURSOR_ROW"),
+                                      QStringLiteral("INPUT \"Value\" $KEYBOARD_STATE"),
+                                      QStringLiteral("DEF f($EXPECT_RESULT)\nENDDEF")}) {
+            const auto parsed = parser.parse(source);
+            QVERIFY(parsed.hasErrors());
+            QVERIFY(parsed.errors.first().message.contains("read-only"));
+        }
+    }
+
     void undefinedSessionVariableIsEmptyText() {
         const Run run = runScript(QStringLiteral(
             "TYPE \"[$SESSION_PASSWORD]\"\n"

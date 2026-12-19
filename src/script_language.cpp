@@ -161,6 +161,11 @@ QStringList builtinVariables() {
     };
 }
 
+bool isBuiltinVariable(const QString &name) {
+    static const QStringList builtins = builtinVariables();
+    return builtins.contains(name);
+}
+
 int commentStart(const QString &lineText) {
     bool inString = false;
     for (int i = 0; i < lineText.length(); ++i) {

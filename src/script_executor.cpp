@@ -15,6 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "script_executor.h"
+#include "script_language.h"
 #include <QRandomGenerator>
 #include <algorithm>
 #include <utility>
@@ -94,7 +95,14 @@ void ScriptExecutor::execute(const ParseResult &parseResult) {
 
     // Apply initial variables (e.g. $SESSION_USERNAME, $SESSION_PASSWORD from session config)
     for (auto it = m_initialVariables.constBegin(); it != m_initialVariables.constEnd(); ++it) {
-        setVariable(it.key(), it.value());
+        if (language::isBuiltinVariable(it.key()))
+            continue;
+        const bool credential = it.key().startsWith("$SESSION_") &&
+            (it.key().endsWith("_PASSWORD", Qt::CaseInsensitive) ||
+             it.key().endsWith("_TOKEN", Qt::CaseInsensitive) ||
+             it.key().endsWith("_SECRET", Qt::CaseInsensitive) ||
+             it.key().endsWith("_API_KEY", Qt::CaseInsensitive));
+        setVariable(it.key(), it.value(), credential);
     }
 
     // Push root frame
@@ -125,7 +133,8 @@ void ScriptExecutor::resumeAfterPause() {
 void ScriptExecutor::resumeAfterInput(const QStringList &varNames, const QStringList &values) {
     if (!m_running) return;
     for (int i = 0; i < varNames.size() && i < values.size(); ++i) {
-        setVariable(varNames[i], values[i], m_pendingSecretInputs.contains(varNames[i]));
+        if (!language::isBuiltinVariable(varNames[i]))
+            setVariable(varNames[i], values[i], m_pendingSecretInputs.contains(varNames[i]));
     }
     m_pendingSecretInputs.clear();
     scheduleNextStep();
@@ -509,7 +518,7 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
             stop();
             break;
         }
-        setVariable(node->varName, QString::number(result));
+        setVariable(node->varName, QString::number(result), m_secretVariables.contains(node->varName));
         scheduleNextStep();
         break;
     }
