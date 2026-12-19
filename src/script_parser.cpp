@@ -21,6 +21,15 @@
 
 namespace core::scripting {
 
+namespace {
+
+// Bound recursion in both the parser and the resulting AST. The condition
+// limit also covers left-deep trees from flat AND/OR expressions.
+constexpr qsizetype maxBlockDepth = 128;
+constexpr qsizetype maxConditionTokens = 512;
+
+} // namespace
+
 ScriptParser::ScriptParser() {}
 
 ParseResult ScriptParser::parse(const QString &source) {
@@ -113,6 +122,14 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
             continue;
         }
 
+        const bool opensBlock = first == TokenType::IF || first == TokenType::WHILE ||
+                                first == TokenType::REPEAT || first == TokenType::DEF;
+        if (opensBlock && blockStack.size() >= maxBlockDepth) {
+            error(line, QString("Block nesting exceeds %1 levels").arg(maxBlockDepth));
+            blockStack.clear();
+            break;
+        }
+
         // Parse the line into an AST node
         auto node = parseLine(tl);
         if (!node) continue;
@@ -127,8 +144,7 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
         target.append(node);
 
         // If the node starts a new block, push it
-        if (node->type == NodeType::If || node->type == NodeType::While ||
-            node->type == NodeType::Repeat || node->type == NodeType::FunctionDef) {
+        if (opensBlock) {
             blockStack.append({node, false});
         }
     }
@@ -585,6 +601,10 @@ std::shared_ptr<ASTNode> ScriptParser::parseIf(const TokenLine &tokens) {
         return node;
     }
 
+    if (tokens.size() - 1 > maxConditionTokens) {
+        error(node->line, QString("Condition exceeds %1 tokens").arg(maxConditionTokens));
+        return node;
+    }
     int pos = 1;
     node->condition = parseConditionExpr(tokens, pos);
 
@@ -605,6 +625,10 @@ std::shared_ptr<ASTNode> ScriptParser::parseWhile(const TokenLine &tokens) {
         return node;
     }
 
+    if (tokens.size() - 1 > maxConditionTokens) {
+        error(node->line, QString("Condition exceeds %1 tokens").arg(maxConditionTokens));
+        return node;
+    }
     int pos = 1;
     node->condition = parseConditionExpr(tokens, pos);
 

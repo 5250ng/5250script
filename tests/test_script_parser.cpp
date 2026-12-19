@@ -65,6 +65,7 @@ class TestScriptParser : public QObject {
     void testLog();
     void testPause();
     void testNestedBlocks();
+    void testExcessivelyNestedScripts();
     void testUnclosedBlock();
     void testMismatchedBlock();
     void testDuplicateLabel();
@@ -529,6 +530,23 @@ void TestScriptParser::testPause() {
     auto result = m_parser->parse("PAUSE");
     QVERIFY(!result.hasErrors());
     QCOMPARE(result.root->children[0]->type, NodeType::Pause);
+}
+
+void TestScriptParser::testExcessivelyNestedScripts() {
+    const auto nestedBlocks = m_parser->parse(QString("IF 1 == 1\n").repeated(20000)
+                                             + QString("ENDIF\n").repeated(20000));
+    QVERIFY(nestedBlocks.hasErrors());
+    QVERIFY(nestedBlocks.errors.first().message.startsWith("Block nesting exceeds"));
+
+    for (const QString &condition : {
+             QString(30000, '(') + "1 == 1" + QString(30000, ')'),
+             QString("NOT ").repeated(200000) + "1 == 1",
+             QString("1 == 1 AND ").repeated(20000) + "1 == 1",
+         }) {
+        const auto result = m_parser->parse("WHILE " + condition + "\nENDWHILE");
+        QVERIFY(result.hasErrors());
+        QVERIFY(result.errors.first().message.startsWith("Condition exceeds"));
+    }
 }
 
 void TestScriptParser::testNestedBlocks() {
