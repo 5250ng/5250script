@@ -46,6 +46,7 @@ class TestScriptExecutor : public QObject {
     Q_OBJECT
 
   private slots:
+    void rejectsCursorPositionOutsideScreen();
     void comparesDecimalsAndAccumulatesWideIntegers();
     void rejectsIntegerOverflow();
     void onTimeoutFromInsideFunction();
@@ -354,6 +355,25 @@ void TestScriptExecutor::rejectsIntegerOverflow() {
         QVERIFY(finished.wait(1000));
         QCOMPARE(errors.size(), 1);
         QCOMPARE(errors.first().first().toInt(), 2);
+    }
+}
+
+void TestScriptExecutor::rejectsCursorPositionOutsideScreen() {
+    for (const QString &source : {QStringLiteral("MOVE CURSOR AT (0,0)"),
+                                  QStringLiteral("MOVE CURSOR AT (99,999)")}) {
+        FakeScreen screen;
+        ScriptExecutor executor;
+        executor.setScreen(&screen);
+        ScriptParser parser;
+        const auto parsed = parser.parse(source);
+        QVERIFY(!parsed.hasErrors());
+        QSignalSpy cursor(&executor, &ScriptExecutor::moveCursor);
+        QSignalSpy errors(&executor, &ScriptExecutor::executionError);
+        QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+        executor.execute(parsed);
+        QVERIFY(finished.wait(1000));
+        QVERIFY(cursor.isEmpty());
+        QCOMPARE(errors.size(), 1);
     }
 }
 
