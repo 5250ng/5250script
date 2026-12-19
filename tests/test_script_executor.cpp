@@ -47,6 +47,11 @@ class TestScriptExecutor : public QObject {
 
   private slots:
     void onTimeoutFromInsideFunction();
+    void aidTimeoutJumpsToHandler();
+    void normalAidRejectsHostLockedKeyboard();
+    void systemRequestDoesNotWaitForUnlock();
+    void attentionWaitsIfHostAdapterLocksKeyboard();
+    void attentionHandlesSynchronousKeyboardError();
     void argumentsUseCallerVariables();
     void emptyWhileWaitsForConditionToChange();
     void nestedRepeatRestoresOuterIndex();
@@ -204,6 +209,100 @@ void TestScriptExecutor::stoppingCancelsPendingStep() {
     QVERIFY(logged.isEmpty());
     QVERIFY(executor.isRunning());
     executor.stop();
+}
+
+void TestScriptExecutor::aidTimeoutJumpsToHandler() {
+    ScriptExecutor executor;
+    ScriptParser parser;
+    const auto parsed = parser.parse(
+        "GLOBAL EXPECT_TIMEOUT 20\nON TIMEOUT GOTO handler\n"
+        "PRESS ENTER\nABORT \"unexpected\"\n"
+        "LABEL handler\nLOG \"$EXPECT_RESULT\"\n");
+    QVERIFY(!parsed.hasErrors());
+    QSignalSpy aids(&executor, &ScriptExecutor::injectAIDKey);
+    QSignalSpy errors(&executor, &ScriptExecutor::executionError);
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parsed);
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(aids.size(), 1);
+    QVERIFY(errors.isEmpty());
+    QCOMPARE(logged.size(), 1);
+    QCOMPARE(logged.first().first().toString(), "TIMEOUT");
+}
+
+void TestScriptExecutor::normalAidRejectsHostLockedKeyboard() {
+    FakeScreen screen;
+    screen.setKeyboardState(ScreenInterface::KeyboardState::Locked);
+    ScriptExecutor executor;
+    executor.setScreen(&screen);
+    ScriptParser parser;
+    QSignalSpy aids(&executor, &ScriptExecutor::injectAIDKey);
+    QSignalSpy errors(&executor, &ScriptExecutor::executionError);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parser.parse("PRESS ENTER"));
+    QVERIFY(finished.wait(1000));
+    QVERIFY(aids.isEmpty());
+    QCOMPARE(errors.size(), 1);
+    QVERIFY(errors.first().at(1).toString().contains("locked by the host"));
+}
+
+void TestScriptExecutor::systemRequestDoesNotWaitForUnlock() {
+    FakeScreen screen;
+    screen.setKeyboardState(ScreenInterface::KeyboardState::Locked);
+    ScriptExecutor executor;
+    executor.setScreen(&screen);
+    ScriptParser parser;
+    QSignalSpy aids(&executor, &ScriptExecutor::injectAIDKey);
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parser.parse("PRESS SYSREQ\nLOG continued"));
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(aids.size(), 1);
+    QCOMPARE(aids.first().first().toUInt(), 0x71u);
+    QCOMPARE(logged.size(), 1);
+}
+
+void TestScriptExecutor::attentionWaitsIfHostAdapterLocksKeyboard() {
+    FakeScreen screen;
+    ScriptExecutor executor;
+    executor.setScreen(&screen);
+    ScriptParser parser;
+    connect(&executor, &ScriptExecutor::injectAIDKey, &executor, [&](uint8_t aid) {
+        QCOMPARE(aid, uint8_t(0x70));
+        screen.setKeyboardState(ScreenInterface::KeyboardState::Locked);
+        executor.notifyTerminalStateChanged();
+    });
+    QSignalSpy delays(&executor, &ScriptExecutor::delayScheduled);
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    executor.execute(parser.parse("PRESS ATTN\nLOG continued"));
+    QTRY_COMPARE(delays.last().first().toInt(), 30000);
+    QVERIFY(logged.isEmpty());
+    screen.setKeyboardState(ScreenInterface::KeyboardState::Unlocked);
+    executor.notifyTerminalStateChanged();
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(logged.size(), 1);
+}
+
+void TestScriptExecutor::attentionHandlesSynchronousKeyboardError() {
+    FakeScreen screen;
+    ScriptExecutor executor;
+    executor.setScreen(&screen);
+    ScriptParser parser;
+    connect(&executor, &ScriptExecutor::injectAIDKey, &executor, [&](uint8_t) {
+        screen.setKeyboardState(ScreenInterface::KeyboardState::ErrorLocked);
+        executor.notifyTerminalStateChanged();
+    });
+    QSignalSpy logged(&executor, &ScriptExecutor::logMessage);
+    QSignalSpy finished(&executor, &ScriptExecutor::executionFinished);
+    const auto parsed = parser.parse(
+        "ON ERROR GOTO handler\nPRESS ATTN\nLOG skipped\nLABEL handler\nLOG handled");
+    QVERIFY(!parsed.hasErrors());
+    executor.execute(parsed);
+    QVERIFY(finished.wait(1000));
+    QCOMPARE(logged.size(), 1);
+    QCOMPARE(logged.first().first().toString(), "handled");
 }
 
 QTEST_MAIN(TestScriptExecutor)

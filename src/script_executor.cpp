@@ -37,6 +37,10 @@ ScriptExecutor::ScriptExecutor(QObject *parent)
         // before reporting the error so a late host response cannot resume it.
         m_waitingForUnlock = false;
         m_pendingText.clear();
+        if (dispatchTimeoutHandler()) {
+            scheduleNextStep();
+            return;
+        }
         emit executionError(m_keyboardWaitLine, "Timed out waiting for the terminal keyboard to unlock.");
         stop();
     });
@@ -337,20 +341,36 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
     case NodeType::AIDKey: {
         // Attention and Help are also accepted in the terminal error state.
         constexpr uint8_t attention = 0x70;
+        constexpr uint8_t systemRequest = 0x71;
         constexpr uint8_t help = 0xf3;
         if (node->aidByte != attention && node->aidByte != help &&
             rejectInputIfErrorLocked(node->line))
             break;
-        if (node->aidByte == help && m_screen &&
-            m_screen->keyboardState() == ScreenInterface::KeyboardState::ErrorLocked) {
-            // Operator Help can request an explanation while the error lock remains.
+        if (node->aidByte == systemRequest) {
             emit injectAIDKey(node->aidByte);
-            if (m_running) {
-                if (keyboardLocked())
-                    waitForKeyboardUnlock(node->line);
-                else
-                    scheduleNextStep();
-            }
+            scheduleNextStep();
+            break;
+        }
+        if (node->aidByte == attention ||
+            (node->aidByte == help && m_screen &&
+             m_screen->keyboardState() == ScreenInterface::KeyboardState::ErrorLocked)) {
+            // These keys can be accepted while normal input is inhibited.
+            const bool errorLockedBefore = m_screen &&
+                m_screen->keyboardState() == ScreenInterface::KeyboardState::ErrorLocked;
+            emit injectAIDKey(node->aidByte);
+            if (!m_running)
+                break;
+            if (keyboardLocked())
+                waitForKeyboardUnlock(node->line);
+            else if (!errorLockedBefore && rejectInputIfErrorLocked(node->line))
+                break;
+            else
+                scheduleNextStep();
+            break;
+        }
+        if (keyboardLocked()) {
+            emit executionError(node->line, "The terminal keyboard is locked by the host. Input was not sent.");
+            stop();
             break;
         }
         // Observe an unlock even if a host adapter reports it from the signal handler.
@@ -768,21 +788,20 @@ void ScriptExecutor::endExpect(bool success) {
     m_expectActive = false;
     m_expectNode = nullptr;
 
-    if (success) {
+    if (success)
         setVariable("$EXPECT_RESULT", "OK");
-        scheduleNextStep();
-    } else {
-        setVariable("$EXPECT_RESULT", "TIMEOUT");
-        if (!m_onTimeoutLabel.isEmpty()) {
-            // If the timeout happened inside a function, exit the function first
-            // so that gotoLabel (which only accepts top-level labels) can dispatch.
-            unwindToTopLevel();
-            gotoLabel(m_onTimeoutLabel);
-            scheduleNextStep();
-        } else {
-            scheduleNextStep();
-        }
-    }
+    else
+        dispatchTimeoutHandler();
+    scheduleNextStep();
+}
+
+bool ScriptExecutor::dispatchTimeoutHandler() {
+    setVariable("$EXPECT_RESULT", "TIMEOUT");
+    if (m_onTimeoutLabel.isEmpty())
+        return false;
+    unwindToTopLevel();
+    gotoLabel(m_onTimeoutLabel);
+    return true;
 }
 
 // --- Condition evaluation ---
