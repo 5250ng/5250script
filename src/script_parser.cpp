@@ -127,6 +127,17 @@ ParseResult ScriptParser::parse(const QVector<TokenLine> &tokenLines) {
             continue;
         }
 
+        const bool insideFunction = !blockStack.isEmpty() &&
+                                    blockStack.first().node->type == NodeType::FunctionDef;
+        if (first == TokenType::RETURN && !insideFunction) {
+            error(line, "RETURN outside of function");
+            continue;
+        }
+        if (first == TokenType::GOTO && insideFunction) {
+            error(line, "GOTO is not allowed inside functions");
+            continue;
+        }
+
         const bool opensBlock = first == TokenType::IF || first == TokenType::WHILE ||
                                 first == TokenType::REPEAT || first == TokenType::DEF;
         if (opensBlock && blockStack.size() >= maxBlockDepth) {
@@ -749,10 +760,11 @@ std::shared_ptr<ASTNode> ScriptParser::parseMoveCursor(const TokenLine &tokens) 
         // MOVE CURSOR AT INPUTFIELD n
         node->moveCursorMode = MoveCursorMode::FieldIndex;
         idx++;
-        if (idx < tokens.size())
-            node->intValue = tokens[idx].value.toInt();
-        else
-            error(node->line, "MOVE CURSOR AT INPUTFIELD requires a field number");
+        bool valid = false;
+        if (idx < tokens.size() && tokens[idx].type == TokenType::NUMBER_LITERAL)
+            node->intValue = tokens[idx].value.toInt(&valid);
+        if (!valid || node->intValue < 1)
+            error(node->line, "MOVE CURSOR AT INPUTFIELD requires a positive field number");
     } else if (tokens[idx].type == TokenType::NEXT) {
         // MOVE CURSOR AT NEXT INPUTFIELD
         node->moveCursorMode = MoveCursorMode::NextField;

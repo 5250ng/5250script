@@ -428,6 +428,13 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
             break;
         switch (node->moveCursorMode) {
         case MoveCursorMode::Position:
+            if (node->intValue < 1 || node->intValue2 < 1 ||
+                (m_screen && (node->intValue > m_screen->rows() ||
+                              node->intValue2 > m_screen->cols()))) {
+                emit executionError(node->line, "MOVE CURSOR coordinates are outside the screen.");
+                stop();
+                break;
+            }
             // Convert 1-based (script) to 0-based (internal)
             emit moveCursor(node->intValue - 1, node->intValue2 - 1);
             break;

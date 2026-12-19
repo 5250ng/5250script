@@ -24,6 +24,20 @@ class TestScriptLinter : public QObject {
     Q_OBJECT
 
   private slots:
+    void checksProgramStructure() {
+        const auto diagnostics = lint("ABORT\nDEF f()\nRETURN\nENDDEF");
+        QVERIFY(diagnostics.isEmpty());
+
+        for (const QString &source : {QStringLiteral("RETURN"),
+                                      QStringLiteral("LABEL start\nDEF f()\nIF 1 == 1\nGOTO start\nENDIF\nENDDEF"),
+                                      QStringLiteral("MOVE CURSOR AT INPUTFIELD -1"),
+                                      QStringLiteral("MOVE CURSOR AT INPUTFIELD -2")}) {
+            const auto problems = lint(source);
+            QVERIFY(!problems.isEmpty());
+            QCOMPARE(problems.first().severity, Diagnostic::Severity::Error);
+        }
+    }
+
     void testCleanScript();
     void testParserErrorsBecomeLineDiagnostics();
     void testUnreachableCode();

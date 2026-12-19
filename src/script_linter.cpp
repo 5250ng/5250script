@@ -84,7 +84,7 @@ QVector<Diagnostic> lint(const QString &source) {
         const TokenType first = tokens[0].type;
         if (!terminator.isEmpty()) {
             switch (first) {
-            case TokenType::LABEL: case TokenType::ELSE: case TokenType::ENDIF:
+            case TokenType::DEF: case TokenType::LABEL: case TokenType::ELSE: case TokenType::ENDIF:
             case TokenType::ENDWHILE: case TokenType::ENDREPEAT: case TokenType::ENDDEF:
                 break;
             default:
