@@ -542,11 +542,17 @@ void ScriptExecutor::executeNode(const std::shared_ptr<ASTNode> &node) {
             if (m_secretVariables.contains(param))
                 frame.savedSecrets.insert(param);
         }
-        // Bind arguments to parameters
-        for (int i = 0; i < func->paramNames.size(); ++i) {
+        // Resolve every argument before changing any caller variable.
+        QVector<std::pair<QString, bool>> arguments;
+        arguments.reserve(node->argValues.size());
+        for (const QString &argument : node->argValues) {
             bool secret = false;
-            QString argVal = interpolateVariables(node->argValues[i], &secret);
-            setVariable(func->paramNames[i], argVal, secret);
+            QString value = interpolateVariables(argument, &secret);
+            arguments.emplaceBack(std::move(value), secret);
+        }
+        for (qsizetype i = 0; i < arguments.size(); ++i) {
+            const auto &[value, secret] = arguments[i];
+            setVariable(func->paramNames[i], value, secret);
         }
         m_callStack.append(frame);
         m_execStack.append({&func->children, 0, 0, 0});
